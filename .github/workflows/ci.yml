@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   test:
@@ -54,6 +53,9 @@ jobs:
     if: github.event_name == 'push' && needs.test.result == 'success' && needs.detect-docker-dev-changes.outputs.docker == 'true'
     needs: [test, detect-docker-dev-changes]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v5
 
