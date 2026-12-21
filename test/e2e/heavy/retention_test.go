@@ -75,9 +75,7 @@ func TestOfflineQueueRetention(t *testing.T) {
 	raw := ws2.ReadMessage()
 	var received struct {
 		Type string `json:"type"`
-		Data struct {
-			Event string `json:"event"`
-		} `json:"data"`
+		Body string `json:"body"`
 	}
 	if err := json.Unmarshal(raw, &received); err != nil {
 		t.Fatalf("unmarshal retained message: %v\nraw: %s", err, raw)
@@ -85,7 +83,7 @@ func TestOfflineQueueRetention(t *testing.T) {
 	if received.Type != "webhook" {
 		t.Fatalf("expected webhook envelope, got: %s", raw)
 	}
-	if received.Data.Event != "offline.event" {
+	if received.Body != `{"event":"offline.event"}` {
 		t.Fatalf("expected retained event, got: %v", received)
 	}
 }

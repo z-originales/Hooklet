@@ -125,14 +125,12 @@ func TestProtectedWebhookProducerAuth(t *testing.T) {
 	msg := ws.ReadMessage()
 	var delivered struct {
 		Type string `json:"type"`
-		Data struct {
-			Event string `json:"event"`
-		} `json:"data"`
+		Body string `json:"body"`
 	}
 	if err := json.Unmarshal(msg, &delivered); err != nil {
 		t.Fatalf("failed to unmarshal delivered webhook: %v\nraw: %s", err, msg)
 	}
-	if delivered.Type != "webhook" || delivered.Data.Event != "secret" {
+	if delivered.Type != "webhook" || delivered.Body != `{"event":"secret"}` {
 		t.Fatalf("unexpected delivered message: %s", msg)
 	}
 	if string(msg) == "" {

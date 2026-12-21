@@ -73,10 +73,33 @@ Les messages reçus auront ce format :
     "webhook_id": 1,
     "webhook_name": "stripe-payments"
   },
-  "data": { "event": "payment.succeeded" }
+  "headers": {
+    "content-type": "application/json",
+    "stripe-signature": "t=...,v1=..."
+  },
+  "body": "{\"event\":\"payment.succeeded\"}"
 }
 ```
-*(Si le body reçu n'est pas du JSON valide, Hooklet enverra `data_raw_base64` au lieu de `data`)*
+
+Hooklet transmet la requête du fournisseur sans l'interpréter :
+
+- `body` est le corps reçu, en texte, à l'octet près : à vous de le décoder selon son format (`JSON.parse(event.body)` pour du JSON). S'il n'est pas de l'UTF-8 valide (contenu binaire), il est remplacé par `body_base64`.
+- `headers` contient les headers d'origine, avec des noms en minuscules. `X-Hooklet-Token`, `Authorization`, `Proxy-Authorization` et `Cookie` ne sont jamais transmis.
+
+Une fois encodé, le corps peut grossir (guillemets et retours à la ligne échappés) : autorisez des messages de 4 Mio côté client si vous gardez `HOOKLET_MAX_BODY_BYTES` par défaut.
+
+#### Vérifier la signature du fournisseur
+
+Calculez la signature sur `body` **avant** de le décoder. Exemple pour GitHub en Node.js :
+
+```javascript
+const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(event.body).digest('hex');
+const received = event.headers['x-hub-signature-256'] ?? '';
+const valid = received.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+```
+
+Pour Stripe, passez `event.body` et `event.headers['stripe-signature']` à `stripe.webhooks.constructEvent`. Sa tolérance est de 5 minutes par défaut : augmentez-la si vos messages peuvent attendre plus longtemps en file.
 
 ### 5. Confirmer la réception (recommandé)
 
@@ -112,13 +135,14 @@ if err != nil {
     return err
 }
 defer conn.CloseNow()
-conn.SetReadLimit(2 << 20) // 32 Ko par défaut, trop peu pour les gros webhooks
+conn.SetReadLimit(4 << 20) // 32 Ko par défaut, trop peu pour les gros webhooks
 
 for {
     var event struct {
-        Type string          `json:"type"`
-        ID   string          `json:"id"`
-        Data json.RawMessage `json:"data"`
+        Type    string            `json:"type"`
+        ID      string            `json:"id"`
+        Headers map[string]string `json:"headers"`
+        Body    string            `json:"body"`
     }
     if err := wsjson.Read(ctx, conn, &event); err != nil { // coder/websocket/wsjson
         return err // déconnecté : à vous de vous reconnecter
@@ -126,7 +150,7 @@ for {
     if event.Type != "webhook" {
         continue // auth_ok, kicked...
     }
-    // ... traiter event.Data, puis confirmer
+    // ... traiter event.Body, puis confirmer
     if err := wsjson.Write(ctx, conn, map[string]string{"type": "ack", "id": event.ID}); err != nil {
         return err
     }
@@ -148,7 +172,7 @@ ws.on('message', (data) => {
     const event = JSON.parse(data);
     if (event.type !== 'webhook') return; // auth_ok, kicked...
 
-    console.log('Webhook:', event.data); // traiter, puis confirmer
+    console.log('Webhook:', event.body); // traiter, puis confirmer
     ws.send(JSON.stringify({ type: 'ack', id: event.id }));
 });
 ```
@@ -165,7 +189,7 @@ import asyncio, json, websockets
 async def listen():
     async with websockets.connect(
         "ws://localhost:8080/ws?topics=stripe-payments&ack=true",
-        max_size=2 * 1024 * 1024,
+        max_size=4 * 1024 * 1024,
         additional_headers={"Authorization": "Bearer my-app-xxx"}
     ) as ws:
         async for message in ws:
@@ -173,7 +197,7 @@ async def listen():
             if event["type"] != "webhook":
                 continue  # auth_ok, kicked...
 
-            print(event["data"])  # traiter, puis confirmer
+            print(event["body"])  # traiter, puis confirmer
             await ws.send(json.dumps({"type": "ack", "id": event["id"]}))
 
 asyncio.run(listen())

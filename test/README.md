@@ -51,6 +51,7 @@ test/
     │       └── harness.go          Lifecycle, CLI/HTTP/WS helpers, assertion helpers
     ├── smoke/                      Fast tests — run on every PR (seconds)
     │   ├── admin_test.go           Admin transports + /api/status
+    │   ├── signature_test.go       Exact body and headers, provider signature check
     │   ├── webhook_test.go         Strict registration, 503, producer auth
     │   ├── ws_ack_test.go          Client acks: ordering and redelivery
     │   └── ws_test.go              Happy path delivery + WS auth rejections (quick)
@@ -131,6 +132,13 @@ Webhooks created with `--with-token` enforce producer authentication:
 | POST without token | `401` |
 | POST with wrong token | `401` |
 | POST with correct token | `202`, message delivered to WS |
+
+---
+
+### `signature_test.go`
+
+#### `TestWebhookSignature`
+The consumer recomputes the provider's HMAC from the received body (indented JSON, form, empty, binary) and matches it with the forwarded signature header. Credentials (`X-Hooklet-Token`, `Authorization`, `Proxy-Authorization`, `Cookie`) are never forwarded.
 
 ---
 
