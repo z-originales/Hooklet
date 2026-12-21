@@ -136,6 +136,10 @@ func (h *AdminHandler) WebhookByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.db.DeleteWebhook(id); err != nil {
+			if errors.Is(err, store.ErrWebhookNotFound) {
+				httpresponse.WriteError(w, "Webhook not found", http.StatusNotFound)
+				return
+			}
 			log.Error("Failed to delete webhook", "error", err)
 			httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -265,6 +269,10 @@ func (h *AdminHandler) Consumers(w http.ResponseWriter, r *http.Request) {
 				httpresponse.WriteError(w, "Consumer name already exists", http.StatusConflict)
 				return
 			}
+			if errors.Is(err, store.ErrTopicNotFound) {
+				httpresponse.WriteError(w, "Topic not found", http.StatusNotFound)
+				return
+			}
 			httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
@@ -314,7 +322,7 @@ func (h *AdminHandler) ConsumerByID(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodDelete:
 		if err := h.db.DeleteConsumer(id); err != nil {
-			if errors.Is(err, store.ErrConsumerNotFound) || isNotFoundError(err) {
+			if errors.Is(err, store.ErrConsumerNotFound) {
 				httpresponse.WriteError(w, "Consumer not found", http.StatusNotFound)
 				return
 			}
@@ -341,8 +349,12 @@ func (h *AdminHandler) ConsumerByID(w http.ResponseWriter, r *http.Request) {
 					httpresponse.WriteError(w, "Invalid topic name", http.StatusBadRequest)
 					return
 				}
-				if errors.Is(err, store.ErrConsumerNotFound) || isNotFoundError(err) {
+				if errors.Is(err, store.ErrConsumerNotFound) {
 					httpresponse.WriteError(w, "Consumer not found", http.StatusNotFound)
+					return
+				}
+				if errors.Is(err, store.ErrTopicNotFound) {
+					httpresponse.WriteError(w, "Topic not found", http.StatusNotFound)
 					return
 				}
 				log.Error("Failed to update consumer", "error", err)
@@ -361,7 +373,7 @@ func (h *AdminHandler) ConsumerByID(w http.ResponseWriter, r *http.Request) {
 			}
 			newHash := store.HashString(newToken)
 			if err := h.db.RegenerateConsumerToken(id, newHash); err != nil {
-				if errors.Is(err, store.ErrConsumerNotFound) || isNotFoundError(err) {
+				if errors.Is(err, store.ErrConsumerNotFound) {
 					httpresponse.WriteError(w, "Consumer not found", http.StatusNotFound)
 					return
 				}
@@ -412,6 +424,10 @@ func (h *AdminHandler) handleConsumerSubscribe(w http.ResponseWriter, r *http.Re
 			httpresponse.WriteError(w, "Consumer not found", http.StatusNotFound)
 			return
 		}
+		if errors.Is(err, store.ErrTopicNotFound) {
+			httpresponse.WriteError(w, "Topic not found", http.StatusNotFound)
+			return
+		}
 		log.Error("Failed to subscribe", "consumer_id", consumerID, "topic", req.Topic, "error", err)
 		httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 		return
@@ -442,7 +458,11 @@ func (h *AdminHandler) handleConsumerUnsubscribe(w http.ResponseWriter, r *http.
 	}
 
 	if err := h.db.Unsubscribe(consumerID, req.Topic); err != nil {
-		if errors.Is(err, store.ErrConsumerNotFound) || isNotFoundError(err) {
+		if errors.Is(err, store.ErrConsumerNotFound) {
+			httpresponse.WriteError(w, "Consumer not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, store.ErrTopicNotFound) || errors.Is(err, store.ErrSubscriptionNotFound) {
 			httpresponse.WriteError(w, "Subscription not found", http.StatusNotFound)
 			return
 		}
@@ -476,9 +496,4 @@ func decodeJSON(r *http.Request, dst any) error {
 // isUniqueConstraintError checks if an error is a SQLite unique constraint violation.
 func isUniqueConstraintError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
-}
-
-// isNotFoundError checks if an error indicates a resource was not found.
-func isNotFoundError(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "not found")
 }

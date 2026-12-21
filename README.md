@@ -57,7 +57,7 @@ Les messages reçus auront ce format :
 ```json
 {
   "type": "webhook",
-  "id": "ddcn20h4aym8",
+  "id": "K7Q2ZP4M6XWJ3BNRV5TCYHDA2E",
   "topic": "stripe-payments",
   "received_at": "2026-03-27T15:12:01.123456Z",
   "source": {
@@ -74,7 +74,7 @@ Les messages reçus auront ce format :
 Avec `ack=true`, confirmez chaque message **après l'avoir traité** :
 
 ```json
-{ "type": "ack", "id": "ddcn20h4aym8" }
+{ "type": "ack", "id": "K7Q2ZP4M6XWJ3BNRV5TCYHDA2E" }
 ```
 
 - Hooklet envoie le message suivant seulement après l'ack du précédent.

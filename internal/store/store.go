@@ -396,7 +396,7 @@ func (s *Store) DeleteWebhook(id int64) error {
 	err = tx.QueryRow(`SELECT topic_id FROM webhooks WHERE id = ?`, id).Scan(&topicID)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil // Already deleted
+			return ErrWebhookNotFound
 		}
 		return fmt.Errorf("failed to get topic id: %w", err)
 	}

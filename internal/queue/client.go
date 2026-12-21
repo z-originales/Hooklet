@@ -117,19 +117,14 @@ func (c *Client) connect() error {
 
 	c.mu.Lock()
 	// Close old resources if reconnecting
-	oldPool := c.chPool
 	oldConn := c.conn
 	c.conn = conn
 	c.chPool = newPool
 	c.mu.Unlock()
 
-	// Clean up old resources outside the lock
-	if oldPool != nil {
-		close(oldPool)
-		for pc := range oldPool {
-			pc.ch.Close()
-		}
-	}
+	// Clean up the old connection outside the lock. This also closes the
+	// channels of the old pool. The pool itself is left open: publishers
+	// still holding one of its channels put it back when they return.
 	if oldConn != nil && !oldConn.IsClosed() {
 		oldConn.Close()
 	}
@@ -208,19 +203,13 @@ func (c *Client) Close() error {
 	}
 	c.closed = true
 	close(c.closeCh)
-	pool := c.chPool
 	conn := c.conn
 	c.mu.Unlock()
 
 	// Wait for reconnect goroutine to exit
 	c.reconnectW.Wait()
 
-	if pool != nil {
-		close(pool)
-		for pc := range pool {
-			pc.ch.Close()
-		}
-	}
+	// Closing the connection also closes the pooled channels.
 	if conn != nil {
 		if err := conn.Close(); err != nil {
 			return fmt.Errorf("failed to close connection: %w", err)

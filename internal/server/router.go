@@ -20,6 +20,7 @@ func (s *Server) newRouter() *http.ServeMux {
 	mux.HandleFunc(api.RouteStatus, publicHandler.Status)
 	mux.HandleFunc(api.RoutePublish, webhookHandler.Publish)
 	mux.HandleFunc(api.RouteSubscribe, wsHandler.Subscribe)
+	mux.HandleFunc(api.RouteSubscribeN, wsHandler.Subscribe)
 
 	// Admin Routes (protected by middleware)
 	mux.HandleFunc(api.RouteAdminWebhooks, s.adminAuthMiddleware(adminHandler.Webhooks))
