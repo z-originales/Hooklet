@@ -16,6 +16,8 @@ import (
 // This happens when no consumer has an active WebSocket connection for the topic.
 var ErrNoRoute = errors.New("message not routed to any queue")
 
+var errNameTooLong = fmt.Errorf("name exceeds %d bytes", maxNameLength)
+
 // Config holds RabbitMQ configuration.
 type Config struct {
 	MessageTTL  int // Milliseconds
@@ -44,6 +46,11 @@ type pooledChannel struct {
 const (
 	ExchangeName = "hooklet.webhooks"
 	ExchangeType = "topic"
+
+	// maxNameLength is the AMQP limit for routing keys and queue names.
+	// Exceeding it makes amqp091-go close the whole shared connection,
+	// so names are checked before they reach the library.
+	maxNameLength = 255
 )
 
 // NewClient connects to RabbitMQ and returns a ready-to-use client.
@@ -221,6 +228,11 @@ func (c *Client) Close() error {
 // Publish sends a message to the topic exchange.
 // Messages are persistent and will survive RabbitMQ restarts (until TTL expires).
 func (c *Client) Publish(ctx context.Context, topic string, body []byte) error {
+	routingKey := fmt.Sprintf("webhook.%s", topic)
+	if len(routingKey) > maxNameLength {
+		return fmt.Errorf("failed to publish message: %w", errNameTooLong)
+	}
+
 	c.mu.RLock()
 	pool := c.chPool
 	c.mu.RUnlock()
@@ -250,8 +262,6 @@ func (c *Client) Publish(ctx context.Context, topic string, body []byte) error {
 	case <-pc.returnCh:
 	default:
 	}
-
-	routingKey := fmt.Sprintf("webhook.%s", topic)
 
 	dc, err := pc.ch.PublishWithDeferredConfirmWithContext(
 		ctx,
@@ -295,6 +305,18 @@ func (c *Client) Publish(ctx context.Context, topic string, body []byte) error {
 // prefetch limits how many unacknowledged messages RabbitMQ delivers at once (0 = no limit).
 // The caller must cancel the context to stop consuming and release the AMQP channel.
 func (c *Client) Subscribe(ctx context.Context, consumerID string, topics []string, prefetch int) (<-chan amqp.Delivery, error) {
+	queueName := fmt.Sprintf("hooklet-ws-%s", consumerID)
+	if len(queueName) > maxNameLength {
+		return nil, fmt.Errorf("invalid consumer queue: %w", errNameTooLong)
+	}
+	routingKeys := make([]string, len(topics))
+	for i, topic := range topics {
+		routingKeys[i] = fmt.Sprintf("webhook.%s", normalizeTopicPattern(topic))
+		if len(routingKeys[i]) > maxNameLength {
+			return nil, fmt.Errorf("invalid topic: %w", errNameTooLong)
+		}
+	}
+
 	c.mu.RLock()
 	conn := c.conn
 	c.mu.RUnlock()
@@ -315,8 +337,6 @@ func (c *Client) Subscribe(ctx context.Context, consumerID string, topics []stri
 
 	// Declare a durable queue for this consumer
 	// The queue persists across RabbitMQ restarts and consumer reconnections
-	queueName := fmt.Sprintf("hooklet-ws-%s", consumerID)
-
 	args := amqp.Table{}
 	if c.cfg.MessageTTL > 0 {
 		args["x-message-ttl"] = c.cfg.MessageTTL
@@ -339,11 +359,10 @@ func (c *Client) Subscribe(ctx context.Context, consumerID string, topics []stri
 	}
 
 	// Bind the queue to the exchange for each topic
-	for _, topic := range topics {
-		routingKey := fmt.Sprintf("webhook.%s", normalizeTopicPattern(topic))
+	for i, topic := range topics {
 		err := ch.QueueBind(
 			q.Name,
-			routingKey,
+			routingKeys[i],
 			ExchangeName,
 			false,
 			nil,
