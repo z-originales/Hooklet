@@ -233,8 +233,8 @@ flowchart LR
     Hooklet <-.->|WebSocket| App2[App Interne 2]
 ```
 
-- Chaque consommateur possède **une file RabbitMQ dédiée** (`hooklet-ws-<nom>-<id>`).
-- S'il se déconnecte, les messages s'accumulent (jusqu'à `HOOKLET_MESSAGE_TTL`) et lui sont envoyés à sa reconnexion.
+- Chaque consommateur possède **une file RabbitMQ dédiée** par ensemble de topics (`hooklet-ws-<nom>-<id>-<hash des topics>`).
+- S'il se déconnecte, les messages s'accumulent (jusqu'à `HOOKLET_MESSAGE_TTL`) et lui sont envoyés à sa reconnexion avec les mêmes topics. Changer de topics démarre une nouvelle file ; l'ancienne expire seule (`HOOKLET_QUEUE_EXPIRY`).
 - Une seule connexion WebSocket active par consommateur est autorisée (la nouvelle remplace l'ancienne).
 
 ---

@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,7 +88,6 @@ func sendAuthFailed(conn *websocket.Conn, writeTimeout time.Duration, reason str
 // Returns the connection context, cancel function, and a unique connection ID.
 func (h *WSHandler) registerConn(consumerID int64, conn *websocket.Conn) (context.Context, context.CancelFunc, int64) {
 	ctx, cancel := context.WithCancel(context.Background())
-	writeTimeout := time.Duration(h.cfg.WSWriteTimeoutSeconds) * time.Second
 	id := connIDCounter.Add(1)
 
 	h.mu.Lock()
@@ -94,30 +96,52 @@ func (h *WSHandler) registerConn(consumerID int64, conn *websocket.Conn) (contex
 	h.mu.Unlock()
 
 	if exists {
-		// Notify old client before closing (best-effort)
-		kicked, err := json.Marshal(map[string]string{"type": "kicked", "reason": "replaced_by_new_connection"})
-		if err != nil {
-			log.Error("Failed to marshal kicked message", "consumer_id", consumerID, "error", err)
-			kicked = []byte(`{"type":"kicked"}`)
-		}
-		notifyCtx, notifyCancel := context.WithTimeout(context.Background(), writeTimeout)
-		if err := old.conn.Write(notifyCtx, websocket.MessageText, kicked); err != nil {
-			log.Debug("Failed to notify replaced websocket client", "consumer_id", consumerID, "error", err)
-		}
-		notifyCancel()
-
-		// Close the old WebSocket with a proper close frame
-		if err := old.conn.Close(websocket.StatusNormalClosure, "Replaced by new connection"); err != nil {
-			log.Debug("Failed to close replaced websocket client", "consumer_id", consumerID, "error", err)
-		}
-
-		// Cancel the old Subscribe goroutine
-		old.cancel()
-
-		log.Info("Kicked previous connection", "consumer_id", consumerID)
+		h.kick(consumerID, old, "replaced_by_new_connection", websocket.StatusNormalClosure)
 	}
 
 	return ctx, cancel, id
+}
+
+// Disconnect closes the active connection of a consumer, if any.
+// Called after its access is revoked so the client must reconnect and be
+// authorized again with its current rights.
+func (h *WSHandler) Disconnect(consumerID int64) {
+	h.mu.Lock()
+	old, exists := h.active[consumerID]
+	delete(h.active, consumerID)
+	h.mu.Unlock()
+
+	if exists {
+		h.kick(consumerID, old, "access_revoked", websocket.StatusPolicyViolation)
+	}
+}
+
+// kick sends a kicked notification and a close frame to a connection,
+// then cancels its Subscribe loop.
+func (h *WSHandler) kick(consumerID int64, old *activeConn, reason string, status websocket.StatusCode) {
+	writeTimeout := time.Duration(h.cfg.WSWriteTimeoutSeconds) * time.Second
+
+	// Notify old client before closing (best-effort)
+	kicked, err := json.Marshal(map[string]string{"type": "kicked", "reason": reason})
+	if err != nil {
+		log.Error("Failed to marshal kicked message", "consumer_id", consumerID, "error", err)
+		kicked = []byte(`{"type":"kicked"}`)
+	}
+	notifyCtx, notifyCancel := context.WithTimeout(context.Background(), writeTimeout)
+	if err := old.conn.Write(notifyCtx, websocket.MessageText, kicked); err != nil {
+		log.Debug("Failed to notify kicked websocket client", "consumer_id", consumerID, "error", err)
+	}
+	notifyCancel()
+
+	// Close the old WebSocket with a proper close frame
+	if err := old.conn.Close(status, reason); err != nil {
+		log.Debug("Failed to close kicked websocket client", "consumer_id", consumerID, "error", err)
+	}
+
+	// Cancel the old Subscribe goroutine
+	old.cancel()
+
+	log.Info("Kicked connection", "consumer_id", consumerID, "reason", reason)
 }
 
 // unregisterConn removes the consumer from the active map.
@@ -375,8 +399,13 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	defer h.unregisterConn(consumer.ID, connID)
 	defer connCancel()
 
-	// Stable queue name per consumer (no random suffix)
-	consumerTag := fmt.Sprintf("%s-%d", consumer.Name, consumer.ID)
+	// One queue per consumer and topic set. Reconnecting with the same topics
+	// resumes the buffered queue; a different set gets a fresh queue, so no
+	// binding to a dropped topic survives. Unused queues expire on their own.
+	sorted := slices.Clone(topics)
+	slices.Sort(sorted)
+	topicsHash := sha256.Sum256([]byte(strings.Join(sorted, ",")))
+	consumerTag := fmt.Sprintf("%s-%d-%s", consumer.Name, consumer.ID, hex.EncodeToString(topicsHash[:6]))
 
 	log.Info("WebSocket client connected", "consumer", consumer.Name, "consumer_id", consumer.ID, "topics", topics, "remote", r.RemoteAddr)
 
@@ -420,8 +449,8 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-connCtx.Done():
-			// Connection was kicked by registerConn
-			log.Info("Connection replaced by new login", "consumer", consumer.Name)
+			// Connection was kicked by registerConn or Disconnect
+			log.Info("Connection closed by server", "consumer", consumer.Name)
 			return
 		case <-closeCtx.Done():
 			log.Info("WebSocket client disconnected", "consumer", consumer.Name)
