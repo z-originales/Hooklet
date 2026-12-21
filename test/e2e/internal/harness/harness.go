@@ -609,9 +609,19 @@ type WSConn struct {
 // The connection is closed automatically via t.Cleanup.
 func (h *Harness) ConnectWS(topics ...string) *WSConn {
 	h.t.Helper()
+	return h.dialWS("topics=" + strings.Join(topics, ","))
+}
 
-	topicList := strings.Join(topics, ",")
-	wsURL := "ws://127.0.0.1:" + fmt.Sprintf("%d", h.svcPort) + api.RouteSubscribe + "?topics=" + topicList
+// ConnectWSWithAck is like ConnectWS but enables client acknowledgements.
+func (h *Harness) ConnectWSWithAck(topics ...string) *WSConn {
+	h.t.Helper()
+	return h.dialWS("topics=" + strings.Join(topics, ",") + "&ack=true")
+}
+
+func (h *Harness) dialWS(query string) *WSConn {
+	h.t.Helper()
+
+	wsURL := "ws://127.0.0.1:" + fmt.Sprintf("%d", h.svcPort) + api.RouteSubscribe + "?" + query
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -656,6 +666,23 @@ func (wsc *WSConn) Auth(token string) map[string]interface{} {
 		wsc.t.Fatalf("harness: unmarshal auth response: %v", err)
 	}
 	return resp
+}
+
+// Ack acknowledges a message by ID.
+func (wsc *WSConn) Ack(id string) {
+	wsc.t.Helper()
+
+	msg, err := json.Marshal(map[string]string{"type": "ack", "id": id})
+	if err != nil {
+		wsc.t.Fatalf("harness: marshal ack: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := wsc.Conn.Write(ctx, websocket.MessageText, msg); err != nil {
+		wsc.t.Fatalf("harness: WS write ack: %v", err)
+	}
 }
 
 // ReadMessage waits for one text message from the WebSocket (with a 10s timeout).

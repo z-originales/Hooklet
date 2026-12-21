@@ -130,7 +130,79 @@ func (h *WSHandler) unregisterConn(consumerID int64, id int64) {
 	h.mu.Unlock()
 }
 
+// pingLoop closes the connection when the client stops answering pings.
+// Without it, messages written to a dead connection would be considered delivered.
+func pingLoop(ctx context.Context, conn *websocket.Conn, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pingCtx, cancel := context.WithTimeout(ctx, interval)
+			err := conn.Ping(pingCtx)
+			cancel()
+			if err != nil {
+				log.Debug("WebSocket ping failed, closing connection", "error", err)
+				conn.CloseNow()
+				return
+			}
+		}
+	}
+}
+
+// readAcks reads {"type":"ack","id":"..."} messages and forwards their IDs.
+// The returned context is cancelled when the client disconnects.
+func readAcks(ctx context.Context, conn *websocket.Conn) (context.Context, <-chan string) {
+	ctx, cancel := context.WithCancel(ctx)
+	acks := make(chan string)
+
+	go func() {
+		defer cancel()
+		for {
+			_, raw, err := conn.Read(ctx)
+			if err != nil {
+				return
+			}
+			var msg struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			}
+			if err := json.Unmarshal(raw, &msg); err != nil || msg.Type != "ack" {
+				log.Warn("Ignoring unexpected WebSocket message, expected an ack")
+				continue
+			}
+			select {
+			case acks <- msg.ID:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	return ctx, acks
+}
+
+// waitForAck blocks until the client acknowledges the given message ID.
+// It returns false if the client disconnects first.
+func waitForAck(ctx context.Context, acks <-chan string, id string) bool {
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case ackID := <-acks:
+			if ackID == id {
+				return true
+			}
+			log.Warn("Ignoring ack for another message", "expected", id, "got", ackID)
+		}
+	}
+}
+
 // Subscribe handles GET /ws?topics=t1,t2 and /ws/{topic}.
+// With ack=true, each message must be acknowledged by the client before the next one is sent.
 func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	writeTimeout := time.Duration(h.cfg.WSWriteTimeoutSeconds) * time.Second
 	authTimeout := time.Duration(h.cfg.WSAuthTimeoutSeconds) * time.Second
@@ -315,17 +387,34 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// With client acks, only one message is in flight at a time
+	ackEnabled := r.URL.Query().Get(api.QueryParamAck) == "true"
+	prefetch := 0
+	if ackEnabled {
+		prefetch = 1
+	}
+
 	// Subscribe to queue with specific topics
-	msgs, err := h.mq.Subscribe(connCtx, consumerTag, topics)
+	msgs, err := h.mq.Subscribe(connCtx, consumerTag, topics, prefetch)
 	if err != nil {
 		log.Error("Failed to subscribe", "consumer", consumer.Name, "error", err)
 		conn.Close(websocket.StatusInternalError, "Failed to subscribe")
 		return
 	}
 
-	// CloseRead starts a background reader for close/ping/pong control frames
-	// and returns a context cancelled when the client disconnects.
-	closeCtx := conn.CloseRead(connCtx)
+	// Both modes read in the background, which also handles close/ping/pong frames.
+	// closeCtx is cancelled when the client disconnects.
+	var closeCtx context.Context
+	var acks <-chan string // stays nil (never ready) without client acks
+	if ackEnabled {
+		closeCtx, acks = readAcks(connCtx, conn)
+	} else {
+		closeCtx = conn.CloseRead(connCtx)
+	}
+
+	if h.cfg.WSPingIntervalSeconds > 0 {
+		go pingLoop(closeCtx, conn, time.Duration(h.cfg.WSPingIntervalSeconds)*time.Second)
+	}
 
 	// Stream messages directly from RabbitMQ to WebSocket
 	for {
@@ -337,6 +426,8 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 		case <-closeCtx.Done():
 			log.Info("WebSocket client disconnected", "consumer", consumer.Name)
 			return
+		case ackID := <-acks:
+			log.Warn("Ignoring ack, no message in flight", "consumer", consumer.Name, "id", ackID)
 		case msg, ok := <-msgs:
 			if !ok {
 				log.Info("Queue channel closed", "consumer", consumer.Name)
@@ -352,7 +443,19 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeCancel()
-			// Acknowledge message only after successful write to WebSocket
+			if ackEnabled {
+				var event api.WebhookEvent
+				if err := json.Unmarshal(msg.Body, &event); err != nil {
+					log.Error("Failed to read message ID", "consumer", consumer.Name, "error", err)
+					return
+				}
+				if !waitForAck(closeCtx, acks, event.ID) {
+					// Not acknowledged: RabbitMQ requeues the message for the next connection
+					log.Info("WebSocket client disconnected before ack", "consumer", consumer.Name, "id", event.ID)
+					return
+				}
+			}
+			// Acknowledge after the client ack, or after a successful write without client acks
 			if err := msg.Ack(false); err != nil {
 				log.Error("Failed to ack message", "error", err)
 			}

@@ -52,10 +52,12 @@ test/
     ├── smoke/                      Fast tests — run on every PR (seconds)
     │   ├── admin_test.go           Admin transports + /api/status
     │   ├── webhook_test.go         Strict registration, 503, producer auth
+    │   ├── ws_ack_test.go          Client acks: ordering and redelivery
     │   └── ws_test.go              Happy path delivery + WS auth rejections (quick)
     └── heavy/                      Slower tests — run nightly / pre-release
         ├── retention_test.go       Offline queue retention + single active connection
         ├── ws_auth_test.go         Exhaustive WS auth negative cases (includes timeout)
+        ├── ws_ping_test.go         Unresponsive clients are disconnected
         ├── tokens_test.go          Webhook set-token/clear-token + consumer regen-token
         └── wildcard_test.go        Wildcard subscription authorization matrix
 ```
@@ -147,6 +149,13 @@ Quick negative auth cases:
 
 ---
 
+### `ws_ack_test.go`
+
+#### `TestWebhookClientAck`
+With `ack=true`, the next message waits for the ack of the current one. Unacknowledged messages are redelivered on reconnection, acknowledged ones are not.
+
+---
+
 ## Heavy tests (`test/e2e/heavy`)
 
 Correct and important tests that take longer to run (auth timeouts, reconnection delays, multiple harness instances). Intended for nightly CI or pre-release validation.
@@ -173,6 +182,13 @@ Exhaustive matrix of WebSocket auth failures:
 | `wrong_type_value` | `type: subscribe` instead of `auth` |
 | `unknown_token` | Valid structure, token not in DB |
 | `auth_timeout` | No auth message sent — server closes after timeout (~10s) |
+
+---
+
+### `ws_ping_test.go`
+
+#### `TestWSPing`
+With and without client acks, a client that answers pings stays connected and one that does not is disconnected.
 
 ---
 

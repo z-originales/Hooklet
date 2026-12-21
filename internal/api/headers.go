@@ -14,3 +14,7 @@ const BearerPrefix = "Bearer "
 // QueryParamTopics is the URL query parameter for specifying webhook subscriptions.
 // Example: /ws?topics=webhook1,webhook2,webhook3
 const QueryParamTopics = "topics"
+
+// QueryParamAck enables client acknowledgements when set to "true".
+// Example: /ws?topics=webhook1&ack=true
+const QueryParamAck = "ack"
