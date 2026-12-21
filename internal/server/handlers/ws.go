@@ -39,21 +39,19 @@ type activeConn struct {
 // Only one active WebSocket connection per consumer is allowed. If a consumer
 // reconnects, the previous connection is kicked with a close message.
 type WSHandler struct {
-	mq    *queue.Client
-	db    *store.Store
-	track func(string)
-	cfg   config.Config
+	mq  *queue.Client
+	db  *store.Store
+	cfg config.Config
 
 	mu     sync.Mutex
 	active map[int64]*activeConn // consumer ID -> active connection
 }
 
 // NewWSHandler creates a handler for WebSocket streaming.
-func NewWSHandler(mq *queue.Client, db *store.Store, trackTopic func(string), cfg config.Config) *WSHandler {
+func NewWSHandler(mq *queue.Client, db *store.Store, cfg config.Config) *WSHandler {
 	return &WSHandler{
 		mq:     mq,
 		db:     db,
-		track:  trackTopic,
 		cfg:    cfg,
 		active: make(map[int64]*activeConn),
 	}
@@ -412,13 +410,6 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	consumerTag := fmt.Sprintf("%s-%d-%s", consumer.Name, consumer.ID, hex.EncodeToString(topicsHash[:6]))
 
 	log.Info("WebSocket client connected", "consumer", consumer.Name, "consumer_id", consumer.ID, "topics", topics, "remote", r.RemoteAddr)
-
-	// Track topics
-	if h.track != nil {
-		for _, t := range topics {
-			h.track(t)
-		}
-	}
 
 	// With client acks, only one message is in flight at a time
 	ackEnabled := r.URL.Query().Get(api.QueryParamAck) == "true"
