@@ -139,7 +139,7 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Error("Failed to publish", "topic", wh.Name, "error", err)
-		httpresponse.WriteError(w, "Failed to publish", http.StatusInternalServerError)
+		httpresponse.WriteError(w, "Message broker unavailable", http.StatusServiceUnavailable)
 		return
 	}
 
