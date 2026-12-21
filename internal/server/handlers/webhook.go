@@ -24,13 +24,12 @@ import (
 type WebhookHandler struct {
 	mq           *queue.Client
 	db           *store.Store
-	track        func(string)
 	maxBodyBytes int64
 }
 
 // NewWebhookHandler creates a handler for webhook ingestion.
-func NewWebhookHandler(mq *queue.Client, db *store.Store, trackTopic func(string), maxBodyBytes int64) *WebhookHandler {
-	return &WebhookHandler{mq: mq, db: db, track: trackTopic, maxBodyBytes: maxBodyBytes}
+func NewWebhookHandler(mq *queue.Client, db *store.Store, maxBodyBytes int64) *WebhookHandler {
+	return &WebhookHandler{mq: mq, db: db, maxBodyBytes: maxBodyBytes}
 }
 
 // Publish handles POST /webhook/{topic}.
@@ -141,11 +140,6 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 		log.Error("Failed to publish", "topic", wh.Name, "error", err)
 		httpresponse.WriteError(w, "Message broker unavailable", http.StatusServiceUnavailable)
 		return
-	}
-
-	// Track topic (by name, not hash)
-	if h.track != nil {
-		h.track(wh.Name)
 	}
 
 	log.Info("Webhook received", "topic", wh.Name, "size", len(body))
