@@ -13,7 +13,6 @@ import (
 
 	"hooklet/internal/api"
 	"hooklet/internal/config"
-	"hooklet/internal/store"
 
 	"github.com/alecthomas/kong"
 	"github.com/charmbracelet/log"
@@ -46,6 +45,22 @@ type Context struct {
 	AdminToken string
 	Socket     string
 	client     *http.Client
+}
+
+// webhook and consumer mirror the admin API JSON responses. They are
+// declared here so the CLI does not link the SQLite store package.
+type webhook struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	TopicHash string    `json:"topic_hash"`
+	HasToken  bool      `json:"has_token"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type consumer struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // getClient returns an HTTP client configured for either Unix Socket or TCP.
@@ -167,7 +182,7 @@ func (c *WebhookCreateCmd) Run(ctx *Context) error {
 
 	// Response may include token if with_token was true
 	var result struct {
-		store.Webhook
+		webhook
 		Token string `json:"token,omitempty"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -203,7 +218,7 @@ func (c *WebhookListCmd) Run(ctx *Context) error {
 		return fmt.Errorf("failed: %s", responseMessage(resp))
 	}
 
-	var webhooks []store.Webhook
+	var webhooks []webhook
 	if err := json.NewDecoder(resp.Body).Decode(&webhooks); err != nil {
 		return err
 	}
@@ -334,7 +349,7 @@ func (c *ConsumerCreateCmd) Run(ctx *Context) error {
 	}
 
 	var res struct {
-		store.Consumer
+		consumer
 		Token string `json:"token"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
@@ -360,7 +375,7 @@ func (c *ConsumerListCmd) Run(ctx *Context) error {
 		return fmt.Errorf("failed: %s", responseMessage(resp))
 	}
 
-	var consumers []store.Consumer
+	var consumers []consumer
 	if err := json.NewDecoder(resp.Body).Decode(&consumers); err != nil {
 		return err
 	}
