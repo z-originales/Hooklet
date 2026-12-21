@@ -244,8 +244,8 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 
 	// Also support topic from path for backward compatibility / convenience
 	// /ws/{topic}
-	pathTopic := strings.TrimPrefix(r.URL.Path, api.RouteSubscribe)
-	if pathTopic != "" && pathTopic != "/" {
+	pathTopic, ok := strings.CutPrefix(r.URL.Path, api.RouteSubscribeN)
+	if ok && pathTopic != "" && pathTopic != "/" {
 		requested = append(requested, pathTopic)
 	}
 

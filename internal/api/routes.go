@@ -4,9 +4,10 @@ package api
 // API route constants
 const (
 	// Service endpoints
-	RouteStatus    = "/api/status"
-	RoutePublish   = "/webhook/" // + {hash}
-	RouteSubscribe = "/ws/"      // + {topic}
+	RouteStatus     = "/api/status"
+	RoutePublish    = "/webhook/" // + {hash}
+	RouteSubscribe  = "/ws"       // ?topics=t1,t2
+	RouteSubscribeN = "/ws/"      // + {topic}
 
 	// Admin endpoints
 	RouteAdminWebhooks  = "/admin/webhooks"
