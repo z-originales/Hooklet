@@ -21,7 +21,7 @@ validate VERSION:
 [unix]
 [doc("Validate version format")]
 validate VERSION:
-    echo "{{VERSION}}" | grep -Eq {{VERSION_REGEX}}
+    echo "{{VERSION}}" | grep -Eq '{{VERSION_REGEX}}'
 
 # Create & push a tag
 # Example: just release v1.0.0-rc1
@@ -58,6 +58,24 @@ docker:
 [doc("Build Docker image for service")]
 docker:
     VERSION=$(git describe --tags --always --dirty); docker build --build-arg VERSION=$VERSION -t hooklet:$VERSION .
+
+# Used by the release workflow
+[unix]
+[group("build")]
+[doc("Cross-compile release binaries and checksums into dist/")]
+dist VERSION:
+    #!/usr/bin/env sh
+    set -eu
+    rm -rf dist && mkdir dist
+    export CGO_ENABLED=0
+    for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+        export GOOS=${target%/*} GOARCH=${target#*/}
+        ext=""; if [ "$GOOS" = windows ]; then ext=.exe; fi
+        for bin in service cli; do
+            go build -ldflags "-X main.Version={{VERSION}}" -o "dist/$bin-$GOOS-$GOARCH$ext" "./cmd/$bin"
+        done
+    done
+    cd dist && sha256sum * > checksums.txt
 
 # ========================
 # Code Quality (Dev)
