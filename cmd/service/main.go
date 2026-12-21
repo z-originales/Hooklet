@@ -17,7 +17,7 @@ import (
 	"github.com/charmbracelet/log"
 )
 
-var version = "dev"
+var Version = "dev"
 
 func main() {
 	// Load configuration from environment
@@ -59,7 +59,7 @@ func main() {
 	}
 	log.Info("Connected to SQLite", "path", cfg.DBPath)
 
-	log.Debugf("Setup complete, starting hooklet version %s", version)
+	log.Debugf("Setup complete, starting hooklet version %s", Version)
 
 	// Create and start the server
 	srv := server.New(cfg, db, mqClient)
