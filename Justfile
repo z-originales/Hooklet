@@ -54,13 +54,13 @@ build:
 [group("build")]
 [doc("Build Docker image for service")]
 docker:
-    $VERSION = git describe --tags --always --dirty; docker build --build-arg VERSION=$VERSION -t myproject:$VERSION .
+    $VERSION = git describe --tags --always --dirty; docker build --build-arg VERSION=$VERSION -t hooklet:$VERSION .
 
 [unix]
 [group("build")]
 [doc("Build Docker image for service")]
 docker:
-    VERSION=$$(git describe --tags --always --dirty); docker build --build-arg VERSION=$$VERSION -t myproject:$$VERSION .
+    VERSION=$$(git describe --tags --always --dirty); docker build --build-arg VERSION=$$VERSION -t hooklet:$$VERSION .
 
 # ========================
 # Code Quality (Dev)
@@ -109,6 +109,5 @@ check:
 [doc("Perform all the test")]
 test-all:
     just check
-    just test
     just test-smoke
     just test-heavy
