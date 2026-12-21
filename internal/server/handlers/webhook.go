@@ -2,13 +2,13 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -106,7 +106,7 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 	receivedAt := time.Now().UTC()
 	env := api.WebhookEvent{
 		Type:       "webhook",
-		ID:         strconv.FormatInt(receivedAt.UnixNano(), 36),
+		ID:         rand.Text(),
 		Topic:      wh.Name,
 		ReceivedAt: receivedAt,
 		Source: api.WebhookSource{
