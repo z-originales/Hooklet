@@ -11,10 +11,10 @@ import (
 func (s *Server) newRouter() *http.ServeMux {
 	mux := http.NewServeMux()
 
-	adminHandler := handlers.NewAdminHandler(s.db)
+	wsHandler := handlers.NewWSHandler(s.mq, s.db, nil, s.cfg)
+	adminHandler := handlers.NewAdminHandler(s.db, wsHandler.Disconnect)
 	publicHandler := handlers.NewPublicHandler(s.startedAt, s.rabbitConnected)
 	webhookHandler := handlers.NewWebhookHandler(s.mq, s.db, nil, s.cfg.MaxBodyBytes)
-	wsHandler := handlers.NewWSHandler(s.mq, s.db, nil, s.cfg)
 
 	// Public Routes
 	mux.HandleFunc(api.RouteStatus, publicHandler.Status)

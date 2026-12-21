@@ -22,12 +22,14 @@ const maxAdminBodyBytes = 1 << 20 // 1 MB
 
 // AdminHandler hosts admin routes.
 type AdminHandler struct {
-	db *store.Store
+	db         *store.Store
+	disconnect func(consumerID int64) // closes a consumer's live WebSocket
 }
 
 // NewAdminHandler creates a handler for admin endpoints.
-func NewAdminHandler(db *store.Store) *AdminHandler {
-	return &AdminHandler{db: db}
+// disconnect is called when a consumer loses access, to cut its live connection.
+func NewAdminHandler(db *store.Store, disconnect func(consumerID int64)) *AdminHandler {
+	return &AdminHandler{db: db, disconnect: disconnect}
 }
 
 // Webhooks handles /admin/webhooks for GET and POST.
@@ -312,6 +314,7 @@ func (h *AdminHandler) ConsumerByID(w http.ResponseWriter, r *http.Request) {
 			httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
+		h.disconnect(id)
 		w.WriteHeader(http.StatusNoContent)
 
 	case http.MethodPatch:
@@ -334,6 +337,7 @@ func (h *AdminHandler) ConsumerByID(w http.ResponseWriter, r *http.Request) {
 				httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
+			h.disconnect(id)
 		}
 
 		if req.RegenerateToken {
@@ -353,6 +357,7 @@ func (h *AdminHandler) ConsumerByID(w http.ResponseWriter, r *http.Request) {
 				httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
+			h.disconnect(id)
 			httpresponse.WriteJSONSensitive(w, map[string]string{"token": newToken})
 			return
 		}
@@ -429,6 +434,7 @@ func (h *AdminHandler) handleConsumerUnsubscribe(w http.ResponseWriter, r *http.
 		httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
+	h.disconnect(consumerID)
 
 	w.WriteHeader(http.StatusNoContent)
 }
