@@ -234,6 +234,10 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	topicSet := make(map[string]struct{}, len(requested))
 	var topics []string
 	for _, topic := range requested {
+		if !store.ValidTopicName(topic) {
+			http.Error(w, "Invalid topic name", http.StatusBadRequest)
+			return
+		}
 		if _, exists := topicSet[topic]; exists {
 			continue
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ var (
 	ErrWebhookNotFound      = errors.New("webhook not found")
 	ErrSubscriptionNotFound = errors.New("subscription not found")
 	ErrTopicNotFound        = errors.New("topic not found")
+	ErrInvalidTopic         = errors.New("invalid topic name")
 )
 
 // Topic represents a subscription target. Can be an exact topic name or a pattern.
@@ -172,6 +174,20 @@ func isPattern(name string) bool {
 	return strings.Contains(name, "*")
 }
 
+var topicSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// ValidTopicName reports whether name is made of dot-separated segments that
+// are either "*", "**" or letters, digits, "_" and "-". This rejects empty
+// segments and AMQP wildcards like "#" that Hooklet does not understand.
+func ValidTopicName(name string) bool {
+	for _, seg := range strings.Split(name, ".") {
+		if seg != "*" && seg != "**" && !topicSegment.MatchString(seg) {
+			return false
+		}
+	}
+	return true
+}
+
 // Topic Methods
 
 // CreateTopic creates a new topic (exact or pattern).
@@ -233,8 +249,8 @@ func (s *Store) CreateWebhook(name string) (*Webhook, error) {
 // The token is hashed before storage and cannot be retrieved later.
 func (s *Store) CreateWebhookWithToken(name, token string) (*Webhook, error) {
 	// Webhooks cannot be patterns
-	if isPattern(name) {
-		return nil, fmt.Errorf("webhook name cannot contain wildcards")
+	if isPattern(name) || !ValidTopicName(name) {
+		return nil, ErrInvalidTopic
 	}
 
 	hash := HashString(name)
@@ -471,6 +487,9 @@ func (s *Store) CreateConsumerWithSubscriptions(name, token, subscriptions strin
 			if topicName == "" {
 				continue
 			}
+			if !ValidTopicName(topicName) {
+				return nil, ErrInvalidTopic
+			}
 
 			// Get or create topic inside transaction
 			var tID int64
@@ -602,6 +621,10 @@ func (s *Store) RegenerateConsumerToken(id int64, newTokenHash string) error {
 // - If it's a pattern (e.g. "orders.*"), it will be created implicitly.
 // - If it's an exact topic (e.g. "orders.created"), it MUST exist (created via webhook) or an error is returned.
 func (s *Store) Subscribe(consumerID int64, topicName string) error {
+	if !ValidTopicName(topicName) {
+		return ErrInvalidTopic
+	}
+
 	var exists bool
 	err := s.db.QueryRow(`SELECT 1 FROM consumers WHERE id = ?`, consumerID).Scan(&exists)
 	if err == sql.ErrNoRows {
@@ -762,6 +785,9 @@ func (s *Store) SetConsumerSubscriptions(consumerID int64, topicNames string) (e
 			name = strings.TrimSpace(name)
 			if name == "" {
 				continue
+			}
+			if !ValidTopicName(name) {
+				return ErrInvalidTopic
 			}
 
 			topic, err := getTopic(name)

@@ -75,6 +75,10 @@ func (h *AdminHandler) Webhooks(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			log.Error("Failed to create webhook", "error", err)
+			if errors.Is(err, store.ErrInvalidTopic) {
+				httpresponse.WriteError(w, "Invalid webhook name", http.StatusBadRequest)
+				return
+			}
 			if isUniqueConstraintError(err) {
 				httpresponse.WriteError(w, "Webhook name already exists", http.StatusConflict)
 				return
@@ -251,6 +255,10 @@ func (h *AdminHandler) Consumers(w http.ResponseWriter, r *http.Request) {
 		consumer, err := h.db.CreateConsumerWithSubscriptions(req.Name, token, req.Subscriptions)
 		if err != nil {
 			log.Error("Failed to create consumer", "error", err)
+			if errors.Is(err, store.ErrInvalidTopic) {
+				httpresponse.WriteError(w, "Invalid topic name", http.StatusBadRequest)
+				return
+			}
 			if isUniqueConstraintError(err) {
 				httpresponse.WriteError(w, "Consumer name already exists", http.StatusConflict)
 				return
@@ -326,6 +334,10 @@ func (h *AdminHandler) ConsumerByID(w http.ResponseWriter, r *http.Request) {
 
 		if req.Subscriptions != nil {
 			if err := h.db.SetConsumerSubscriptions(id, *req.Subscriptions); err != nil {
+				if errors.Is(err, store.ErrInvalidTopic) {
+					httpresponse.WriteError(w, "Invalid topic name", http.StatusBadRequest)
+					return
+				}
 				if errors.Is(err, store.ErrConsumerNotFound) || isNotFoundError(err) {
 					httpresponse.WriteError(w, "Consumer not found", http.StatusNotFound)
 					return
@@ -387,6 +399,10 @@ func (h *AdminHandler) handleConsumerSubscribe(w http.ResponseWriter, r *http.Re
 	}
 
 	if err := h.db.Subscribe(consumerID, req.Topic); err != nil {
+		if errors.Is(err, store.ErrInvalidTopic) {
+			httpresponse.WriteError(w, "Invalid topic name", http.StatusBadRequest)
+			return
+		}
 		if errors.Is(err, store.ErrConsumerNotFound) {
 			httpresponse.WriteError(w, "Consumer not found", http.StatusNotFound)
 			return
