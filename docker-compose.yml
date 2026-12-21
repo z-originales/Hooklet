@@ -17,11 +17,19 @@ services:
 
   hooklet:
     image: ghcr.io/z-originales/hooklet:1
+    ports:
+      - "8080:8080"
     environment:
       RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-guest}
+      HOOKLET_ADMIN_TOKEN: ${HOOKLET_ADMIN_TOKEN:-}
+    volumes:
+      - hooklet_data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
 
 volumes:
   rabbitmq_data:
+  hooklet_data:
