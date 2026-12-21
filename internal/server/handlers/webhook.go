@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hooklet/internal/api"
 	"hooklet/internal/queue"
@@ -30,6 +32,20 @@ type WebhookHandler struct {
 // NewWebhookHandler creates a handler for webhook ingestion.
 func NewWebhookHandler(mq *queue.Client, db *store.Store, maxBodyBytes int64) *WebhookHandler {
 	return &WebhookHandler{mq: mq, db: db, maxBodyBytes: maxBodyBytes}
+}
+
+// forwardedHeaders returns the request headers passed on to consumers, with
+// lowercase names and without the credentials meant for Hooklet or its proxy.
+func forwardedHeaders(h http.Header) map[string]string {
+	headers := make(map[string]string, len(h))
+	for name, values := range h {
+		switch name {
+		case api.HeaderAuthToken, api.HeaderAuthorization, "Proxy-Authorization", "Cookie":
+			continue
+		}
+		headers[strings.ToLower(name)] = strings.Join(values, ", ")
+	}
+	return headers
 }
 
 // Publish handles POST /webhook/{topic}.
@@ -112,15 +128,20 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 			WebhookID:   wh.ID,
 			WebhookName: wh.Name,
 		},
+		Headers: forwardedHeaders(r.Header),
 	}
-	if json.Valid(body) {
-		env.Data = json.RawMessage(body)
+	// A JSON string can only carry valid UTF-8 without altering it
+	if utf8.Valid(body) {
+		text := string(body)
+		env.Body = &text
 	} else {
-		env.DataRawBase64 = base64.StdEncoding.EncodeToString(body)
+		env.BodyBase64 = base64.StdEncoding.EncodeToString(body)
 	}
 
-	envelopedBody, err := json.Marshal(env)
-	if err != nil {
+	var envelope bytes.Buffer
+	enc := json.NewEncoder(&envelope)
+	enc.SetEscapeHTML(false) // would turn each &, < and > into 6 bytes
+	if err := enc.Encode(env); err != nil {
 		log.Error("Failed to build webhook envelope", "topic", wh.Name, "error", err)
 		httpresponse.WriteError(w, "Failed to process payload", http.StatusInternalServerError)
 		return
@@ -131,7 +152,7 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	// Publish to queue using the webhook's original name as routing key
-	if err := h.mq.Publish(ctx, wh.Name, envelopedBody); err != nil {
+	if err := h.mq.Publish(ctx, wh.Name, envelope.Bytes()); err != nil {
 		if errors.Is(err, queue.ErrNoRoute) {
 			log.Warn("No consumer bound for webhook", "topic", wh.Name)
 			httpresponse.WriteError(w, "No active consumer", http.StatusServiceUnavailable)

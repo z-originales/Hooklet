@@ -46,13 +46,13 @@ func TestWebhookClientAck(t *testing.T) {
 		t.Helper()
 		var event struct {
 			ID   string `json:"id"`
-			Data string `json:"data"`
+			Body string `json:"body"`
 		}
 		raw := ws.ReadMessage()
 		if err := json.Unmarshal(raw, &event); err != nil {
 			t.Fatalf("unmarshal event: %v\nraw: %s", err, raw)
 		}
-		if event.Data != want {
+		if event.Body != want {
 			t.Fatalf("expected event %q, got: %s", want, raw)
 		}
 		return event.ID
@@ -60,7 +60,7 @@ func TestWebhookClientAck(t *testing.T) {
 
 	ws := connect()
 	for _, payload := range []string{"first", "second"} {
-		resp := h.PostWithRetry(api.RoutePublish+hash, payload, nil, 10, 100*time.Millisecond)
+		resp := h.PostWithRetry(api.RoutePublish+hash, []byte(payload), nil, 10, 100*time.Millisecond)
 		harness.AssertStatus(t, resp, http.StatusAccepted)
 		resp.Body.Close()
 	}

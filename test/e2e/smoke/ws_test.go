@@ -70,10 +70,7 @@ func TestWebhookDeliveryHappyPath(t *testing.T) {
 		Type       string `json:"type"`
 		Topic      string `json:"topic"`
 		ReceivedAt string `json:"received_at"`
-		Data       struct {
-			Event string `json:"event"`
-			ID    string `json:"id"`
-		} `json:"data"`
+		Body       string `json:"body"`
 	}
 	if err := json.Unmarshal(raw, &received); err != nil {
 		t.Fatalf("unmarshal WS message: %v\nraw: %s", err, raw)
@@ -87,7 +84,7 @@ func TestWebhookDeliveryHappyPath(t *testing.T) {
 	if received.ReceivedAt == "" {
 		t.Fatal("expected received_at in webhook envelope")
 	}
-	if received.Data.Event != "order.created" || received.Data.ID != "42" {
+	if received.Body != `{"event":"order.created","id":"42"}` {
 		t.Fatalf("payload mismatch: got %v", received)
 	}
 }

@@ -516,13 +516,16 @@ func (h *Harness) runCLI(extraEnv map[string]string, args ...string) (string, er
 // ServiceURL returns the full base URL of the running service.
 func (h *Harness) ServiceURL() string { return h.serviceURL }
 
-// Post sends an HTTP POST to path with optional JSON body and optional headers.
+// Post sends an HTTP POST to path with optional headers. A []byte body is sent
+// as is, any other non-nil body is encoded as JSON.
 // Returns the response (caller must close Body) or a fatal error.
 func (h *Harness) Post(path string, body any, headers map[string]string) *http.Response {
 	h.t.Helper()
 
 	var bodyReader io.Reader
-	if body != nil {
+	if raw, ok := body.([]byte); ok {
+		bodyReader = bytes.NewReader(raw)
+	} else if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
 			h.t.Fatalf("harness: marshal body: %v", err)

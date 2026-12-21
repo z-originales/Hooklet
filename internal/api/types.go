@@ -1,10 +1,7 @@
 // Package api defines shared types between service and CLI.
 package api
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
 // StatusResponse is returned by the status endpoint.
 type StatusResponse struct {
@@ -26,13 +23,17 @@ type WebhookSource struct {
 }
 
 // WebhookEvent is the message format streamed to WebSocket consumers.
-// It wraps the original webhook payload with routing and tracing metadata.
+// It wraps the original webhook request with routing and tracing metadata.
+//
+// Exactly one of Body and BodyBase64 is set. Both restore the received bytes
+// exactly, so consumers can verify the provider's signature.
 type WebhookEvent struct {
-	Type          string          `json:"type"`
-	ID            string          `json:"id"`
-	Topic         string          `json:"topic"`
-	ReceivedAt    time.Time       `json:"received_at"`
-	Source        WebhookSource   `json:"source"`
-	Data          json.RawMessage `json:"data,omitempty"`
-	DataRawBase64 string          `json:"data_raw_base64,omitempty"`
+	Type       string            `json:"type"`
+	ID         string            `json:"id"`
+	Topic      string            `json:"topic"`
+	ReceivedAt time.Time         `json:"received_at"`
+	Source     WebhookSource     `json:"source"`
+	Headers    map[string]string `json:"headers"`               // lowercase names, credentials removed
+	Body       *string           `json:"body,omitempty"`        // pointer: an empty body is still sent
+	BodyBase64 string            `json:"body_base64,omitempty"` // only when the body is not valid UTF-8
 }
