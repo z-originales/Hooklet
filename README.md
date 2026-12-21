@@ -47,6 +47,8 @@ docker compose exec hooklet cli webhook list  # remplace ./hooklet-cli
 L'API retournera une URL hashée (`/webhook/a1b2c3...`) et un token secret.  
 Pour publier un événement, le fournisseur (Stripe, etc.) devra faire un POST sur cette URL (avec le header `X-Hooklet-Token: <token>` si activé).
 
+Hooklet répond `202` si le message est mis en file, et `503` si aucune file de consommateur n'existe pour ce webhook (aucun consommateur abonné ne s'est connecté, ou pas depuis `HOOKLET_QUEUE_EXPIRY`) ou si RabbitMQ est indisponible : le fournisseur réessaiera plus tard. Un consommateur momentanément déconnecté ne provoque pas de `503` : sa file garde les messages pour lui.
+
 ### 3. Créer un Consommateur (Client WebSocket)
 
 ```bash
@@ -241,7 +243,7 @@ flowchart LR
 ```
 
 - Chaque consommateur possède **une file RabbitMQ dédiée** par ensemble de topics (`hooklet-ws-<nom>-<id>-<hash des topics>`).
-- S'il se déconnecte, les messages s'accumulent (jusqu'à `HOOKLET_MESSAGE_TTL`) et lui sont envoyés à sa reconnexion avec les mêmes topics. Changer de topics démarre une nouvelle file ; l'ancienne expire seule (`HOOKLET_QUEUE_EXPIRY`).
+- S'il se déconnecte, les messages s'accumulent (jusqu'à `HOOKLET_MESSAGE_TTL`) et lui sont envoyés à sa reconnexion avec les mêmes topics. Changer de topics démarre une nouvelle file. Une file sans connexion pendant `HOOKLET_QUEUE_EXPIRY` est supprimée.
 - Une seule connexion WebSocket active par consommateur est autorisée (la nouvelle remplace l'ancienne).
 
 ---
