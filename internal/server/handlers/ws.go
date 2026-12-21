@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -375,8 +378,13 @@ func (h *WSHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	defer h.unregisterConn(consumer.ID, connID)
 	defer connCancel()
 
-	// Stable queue name per consumer (no random suffix)
-	consumerTag := fmt.Sprintf("%s-%d", consumer.Name, consumer.ID)
+	// One queue per consumer and topic set. Reconnecting with the same topics
+	// resumes the buffered queue; a different set gets a fresh queue, so no
+	// binding to a dropped topic survives. Unused queues expire on their own.
+	sorted := slices.Clone(topics)
+	slices.Sort(sorted)
+	topicsHash := sha256.Sum256([]byte(strings.Join(sorted, ",")))
+	consumerTag := fmt.Sprintf("%s-%d-%s", consumer.Name, consumer.ID, hex.EncodeToString(topicsHash[:6]))
 
 	log.Info("WebSocket client connected", "consumer", consumer.Name, "consumer_id", consumer.ID, "topics", topics, "remote", r.RemoteAddr)
 
