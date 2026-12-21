@@ -54,7 +54,7 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 
 	// Validate webhook exists in DB
 	// Strict Mode: The URL contains the topic_hash directly (e.g., /webhook/a1b2c3...).
-	// This prevents topic enumeration - only those who know the hash can publish.
+	// The hash is keyed with a random secret, so only those given the URL can publish.
 	wh, err := h.db.GetWebhookByHash(hookHash)
 	if err != nil {
 		log.Error("Failed to check webhook existence", "topic_hash", hookHash, "error", err)

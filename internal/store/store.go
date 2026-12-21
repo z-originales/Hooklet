@@ -1,6 +1,8 @@
 package store
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -34,7 +36,7 @@ type Webhook struct {
 	ID        int64     `json:"id"`
 	Name      string    `json:"name"`
 	TopicID   int64     `json:"topic_id"`   // FK to topics (exact topic only)
-	TopicHash string    `json:"topic_hash"` // SHA256 of Name for URL
+	TopicHash string    `json:"topic_hash"` // Secret URL path (keyed hash of Name)
 	TokenHash *string   `json:"-"`          // Optional: SHA256 of producer auth token (never exposed)
 	HasToken  bool      `json:"has_token"`  // Indicates if authentication is required
 	CreatedAt time.Time `json:"created_at"`
@@ -167,6 +169,18 @@ func HashString(input string) string {
 	return hex.EncodeToString(hash[:])
 }
 
+// newWebhookHash returns HMAC-SHA256(name) keyed with 32 random bytes,
+// so the webhook URL cannot be derived from its name.
+func newWebhookHash(name string) (string, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return "", fmt.Errorf("failed to generate webhook key: %w", err)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(name))
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}
+
 // isPattern checks if a topic name contains wildcard characters
 func isPattern(name string) bool {
 	return strings.Contains(name, "*")
@@ -237,7 +251,10 @@ func (s *Store) CreateWebhookWithToken(name, token string) (*Webhook, error) {
 		return nil, fmt.Errorf("webhook name cannot contain wildcards")
 	}
 
-	hash := HashString(name)
+	hash, err := newWebhookHash(name)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 
 	var tokenHash *string
