@@ -54,15 +54,15 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 
 	// Validate webhook exists in DB
 	// Strict Mode: The URL contains the topic_hash directly (e.g., /webhook/a1b2c3...).
-	// This prevents topic enumeration - only those who know the hash can publish.
+	// The hash is keyed with a random secret, so only those given the URL can publish.
 	wh, err := h.db.GetWebhookByHash(hookHash)
 	if err != nil {
-		log.Error("Failed to check webhook existence", "topic_hash", hookHash, "error", err)
+		log.Error("Failed to check webhook existence", "error", err)
 		httpresponse.WriteError(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 	if wh == nil {
-		log.Warn("Attempt to publish to non-existent webhook", "topic_hash", hookHash)
+		log.Warn("Attempt to publish to non-existent webhook", "remote_addr", r.RemoteAddr)
 		httpresponse.WriteError(w, "Webhook not found", http.StatusNotFound)
 		return
 	}
@@ -71,14 +71,14 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 	if wh.HasToken && wh.TokenHash != nil {
 		token := r.Header.Get(api.HeaderAuthToken)
 		if token == "" {
-			log.Warn("Missing auth token for protected webhook", "topic_hash", hookHash, "webhook", wh.Name)
+			log.Warn("Missing auth token for protected webhook", "webhook", wh.Name)
 			httpresponse.WriteError(w, "Authentication required", http.StatusUnauthorized)
 			return
 		}
 		// Constant-time comparison to prevent timing attacks
 		tokenHash := store.HashString(token)
 		if subtle.ConstantTimeCompare([]byte(tokenHash), []byte(*wh.TokenHash)) != 1 {
-			log.Warn("Invalid auth token for webhook", "topic_hash", hookHash, "webhook", wh.Name)
+			log.Warn("Invalid auth token for webhook", "webhook", wh.Name)
 			httpresponse.WriteError(w, "Invalid token", http.StatusUnauthorized)
 			return
 		}
@@ -148,7 +148,7 @@ func (h *WebhookHandler) Publish(w http.ResponseWriter, r *http.Request) {
 		h.track(wh.Name)
 	}
 
-	log.Info("Webhook received", "topic", wh.Name, "hash", hookHash, "size", len(body))
+	log.Info("Webhook received", "topic", wh.Name, "size", len(body))
 	log.Debug("Webhook hit: message routed", "topic", wh.Name)
 	w.WriteHeader(http.StatusAccepted)
 }

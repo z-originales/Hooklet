@@ -15,7 +15,11 @@ import (
 // middlewareSource adds logging context for the request source (tcp vs unix).
 func middlewareSource(source string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Request received", "source", source, "method", r.Method, "path", r.URL.Path)
+		path := r.URL.Path
+		if strings.HasPrefix(path, api.RoutePublish) {
+			path = api.RoutePublish + "..." // the hash is the secret, keep it out of logs
+		}
+		log.Info("Request received", "source", source, "method", r.Method, "path", path)
 		next.ServeHTTP(w, r)
 	})
 }

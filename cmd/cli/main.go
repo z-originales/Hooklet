@@ -185,7 +185,7 @@ func (c *WebhookCreateCmd) Run(ctx *Context) error {
 		fmt.Println("\n  SAVE THIS TOKEN! It will NOT be shown again.")
 		fmt.Println("  Producers must send it via X-Hooklet-Token header.")
 	} else {
-		fmt.Println("\nUse the Topic URL to publish webhooks. The hash prevents topic enumeration.")
+		fmt.Println("\nUse the Topic URL to publish webhooks. Keep it secret: anyone who has it can publish.")
 	}
 	return nil
 }
