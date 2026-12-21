@@ -1,16 +1,20 @@
-FROM golang:1.25-alpine AS builder
-
-ARG VERSION=dev
+# Go cross-compiles to the target platform, so the builder never needs emulation
+FROM --platform=$BUILDPLATFORM golang:1-alpine AS builder
 
 WORKDIR /app
 
+COPY go.mod go.sum ./
+RUN go mod download
+
 COPY cmd/ cmd/
 COPY internal/ internal/
-COPY go.mod go.mod
-COPY go.sum go.sum
 
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.Version=$VERSION" -o ./bin/service ./cmd/service
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.Version=$VERSION" -o ./bin/cli ./cmd/cli
+ARG VERSION=dev
+ARG TARGETOS TARGETARCH
+ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH
+
+RUN go build -ldflags "-X main.Version=$VERSION" -o bin/service ./cmd/service
+RUN go build -ldflags "-X main.Version=$VERSION" -o bin/cli ./cmd/cli
 RUN mkdir /data
 
 FROM gcr.io/distroless/static-debian13:nonroot
