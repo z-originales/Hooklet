@@ -21,14 +21,21 @@ Pas besoin d'ouvrir de ports entrants sur vos applications ni d'utiliser ngrok.
 
 ```bash
 # Lancer RabbitMQ
-docker-compose up -d
+docker compose up -d rabbitmq
 
-# Compiler
+# Compiler (Go 1.25+)
 go build -o hooklet ./cmd/service
 go build -o hooklet-cli ./cmd/cli
 
 # Démarrer le serveur
 ./hooklet
+```
+
+Ou tout en Docker (port `8080`, données dans le volume `hooklet_data`) :
+
+```bash
+docker compose up -d
+docker compose exec hooklet cli webhook list  # remplace ./hooklet-cli
 ```
 
 ### 2. Créer un Webhook (Producteur)
