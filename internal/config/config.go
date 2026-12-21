@@ -27,6 +27,7 @@ const (
 	DefaultHTTPReadHeaderTimeoutSeconds = 10
 	DefaultWSWriteTimeoutSeconds        = 10
 	DefaultWSAuthTimeoutSeconds         = 10
+	DefaultWSPingIntervalSeconds        = 30
 	DefaultLogLevel                     = "info"
 )
 
@@ -52,6 +53,7 @@ type Config struct {
 	HTTPReadHeaderTimeoutSeconds int
 	WSWriteTimeoutSeconds        int
 	WSAuthTimeoutSeconds         int
+	WSPingIntervalSeconds        int // 0 disables pings
 	WSAllowedOrigins             []string
 	LogLevel                     string
 }
@@ -79,6 +81,7 @@ func Load() Config {
 		HTTPReadHeaderTimeoutSeconds: getEnvInt("HOOKLET_HTTP_READ_HEADER_TIMEOUT", DefaultHTTPReadHeaderTimeoutSeconds),
 		WSWriteTimeoutSeconds:        getEnvInt("HOOKLET_WS_WRITE_TIMEOUT", DefaultWSWriteTimeoutSeconds),
 		WSAuthTimeoutSeconds:         getEnvInt("HOOKLET_WS_AUTH_TIMEOUT", DefaultWSAuthTimeoutSeconds),
+		WSPingIntervalSeconds:        getEnvInt("HOOKLET_WS_PING_INTERVAL", DefaultWSPingIntervalSeconds),
 		WSAllowedOrigins:             getEnvComma("HOOKLET_WS_ORIGINS"),
 		LogLevel:                     getEnv("HOOKLET_LOG_LEVEL", DefaultLogLevel),
 	}

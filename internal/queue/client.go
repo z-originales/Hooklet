@@ -303,8 +303,9 @@ func (c *Client) Publish(ctx context.Context, topic string, body []byte) error {
 // Subscribe creates a dedicated queue for the consumer and binds it to the requested topics.
 // Queues are durable and will survive RabbitMQ restarts, allowing consumers to
 // reconnect and retrieve messages that arrived while they were offline (within TTL).
+// prefetch limits how many unacknowledged messages RabbitMQ delivers at once (0 = no limit).
 // The caller must cancel the context to stop consuming and release the AMQP channel.
-func (c *Client) Subscribe(ctx context.Context, consumerID string, topics []string) (<-chan amqp.Delivery, error) {
+func (c *Client) Subscribe(ctx context.Context, consumerID string, topics []string, prefetch int) (<-chan amqp.Delivery, error) {
 	c.mu.RLock()
 	conn := c.conn
 	c.mu.RUnlock()
@@ -316,6 +317,11 @@ func (c *Client) Subscribe(ctx context.Context, consumerID string, topics []stri
 	ch, err := conn.Channel()
 	if err != nil {
 		return nil, fmt.Errorf("failed to open channel: %w", err)
+	}
+
+	if err := ch.Qos(prefetch, 0, false); err != nil {
+		ch.Close()
+		return nil, fmt.Errorf("failed to set prefetch: %w", err)
 	}
 
 	// Declare a durable queue for this consumer

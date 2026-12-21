@@ -10,7 +10,7 @@ Pas besoin d'ouvrir de ports entrants sur vos applications ni d'utiliser ngrok.
 
 - **⚡ Temps réel** via WebSocket
 - **📡 Multi-topics** sur une seule connexion (`orders.*`, `**`)
-- **🐰 Fiable** : file d'attente RabbitMQ (rétention des messages en cas de déconnexion)
+- **🐰 Fiable** : file d'attente RabbitMQ (rétention des messages en cas de déconnexion) et acks client
 - **🔒 Sécurisé** : authentification par token, URLs de webhooks hashées
 
 ---
@@ -50,13 +50,13 @@ Un token vous sera retourné pour l'authentification WebSocket.
 ### 4. Écouter les Webhooks
 
 Connectez-vous en WebSocket avec le header `Authorization: Bearer <token>` :
-`wss://localhost:8080/ws?topics=stripe-payments`
+`ws://localhost:8080/ws?topics=stripe-payments&ack=true`
 
 Les messages reçus auront ce format :
 
 ```json
 {
-  "status": "webhook",
+  "type": "webhook",
   "id": "ddcn20h4aym8",
   "topic": "stripe-payments",
   "received_at": "2026-03-27T15:12:01.123456Z",
@@ -69,6 +69,22 @@ Les messages reçus auront ce format :
 ```
 *(Si le body reçu n'est pas du JSON valide, Hooklet enverra `data_raw_base64` au lieu de `data`)*
 
+### 5. Confirmer la réception (recommandé)
+
+Avec `ack=true`, confirmez chaque message **après l'avoir traité** :
+
+```json
+{ "type": "ack", "id": "ddcn20h4aym8" }
+```
+
+- Hooklet envoie le message suivant seulement après l'ack du précédent.
+- Sans ack avant la déconnexion, le message est renvoyé à la reconnexion (dans la limite de `HOOKLET_MESSAGE_TTL`).
+- Un message peut donc arriver deux fois : ne retraitez pas un `id` déjà vu, mais renvoyez quand même son ack.
+
+> ⚠️ Sans `ack=true`, un message est considéré comme livré dès qu'il est envoyé sur le réseau : il peut être perdu si la connexion coupe ou si votre application plante. N'envoyez pas d'ack dans ce mode, la connexion serait fermée.
+
+Hooklet envoie aussi un ping régulier et ferme la connexion si le client ne répond pas. Les bibliothèques WebSocket répondent toutes seules, mais certaines (comme `coder/websocket` en Go) seulement pendant une lecture : si un traitement peut dépasser `HOOKLET_WS_PING_INTERVAL`, continuez à lire en parallèle.
+
 ---
 
 ## 📖 Exemples de Clients WebSocket
@@ -80,10 +96,32 @@ Les messages reçus auront ce format :
 headers := http.Header{}
 headers.Set("Authorization", "Bearer my-app-xxx")
 
-conn, _, _ := websocket.Dial(ctx, "ws://localhost:8080/ws?topics=stripe-payments", &websocket.DialOptions{
+conn, _, err := websocket.Dial(ctx, "ws://localhost:8080/ws?topics=stripe-payments&ack=true", &websocket.DialOptions{
     HTTPHeader: headers,
 })
-// ... boucle de lecture conn.Read(ctx)
+if err != nil {
+    return err
+}
+defer conn.CloseNow()
+conn.SetReadLimit(2 << 20) // 32 Ko par défaut, trop peu pour les gros webhooks
+
+for {
+    var event struct {
+        Type string          `json:"type"`
+        ID   string          `json:"id"`
+        Data json.RawMessage `json:"data"`
+    }
+    if err := wsjson.Read(ctx, conn, &event); err != nil { // coder/websocket/wsjson
+        return err // déconnecté : à vous de vous reconnecter
+    }
+    if event.Type != "webhook" {
+        continue // auth_ok, kicked...
+    }
+    // ... traiter event.Data, puis confirmer
+    if err := wsjson.Write(ctx, conn, map[string]string{"type": "ack", "id": event.ID}); err != nil {
+        return err
+    }
+}
 ```
 </details>
 
@@ -93,11 +131,17 @@ conn, _, _ := websocket.Dial(ctx, "ws://localhost:8080/ws?topics=stripe-payments
 ```javascript
 const WebSocket = require('ws');
 
-const ws = new WebSocket('ws://localhost:8080/ws?topics=stripe-payments', {
+const ws = new WebSocket('ws://localhost:8080/ws?topics=stripe-payments&ack=true', {
     headers: { 'Authorization': 'Bearer my-app-xxx' }
 });
 
-ws.on('message', (data) => console.log('Webhook:', JSON.parse(data)));
+ws.on('message', (data) => {
+    const event = JSON.parse(data);
+    if (event.type !== 'webhook') return; // auth_ok, kicked...
+
+    console.log('Webhook:', event.data); // traiter, puis confirmer
+    ws.send(JSON.stringify({ type: 'ack', id: event.id }));
+});
 ```
 > En JS côté navigateur (où les headers custom sont interdits), envoyez l'auth au premier message :
 > `ws.onopen = () => ws.send(JSON.stringify({type: 'auth', token: 'my-app-xxx'}));`
@@ -107,15 +151,21 @@ ws.on('message', (data) => console.log('Webhook:', JSON.parse(data)));
 <summary><b>Python</b></summary>
 
 ```python
-import websockets, asyncio
+import asyncio, json, websockets
 
 async def listen():
     async with websockets.connect(
-        "ws://localhost:8080/ws?topics=stripe-payments",
-        extra_headers={"Authorization": "Bearer my-app-xxx"}
+        "ws://localhost:8080/ws?topics=stripe-payments&ack=true",
+        max_size=2 * 1024 * 1024,
+        additional_headers={"Authorization": "Bearer my-app-xxx"}
     ) as ws:
         async for message in ws:
-            print(message)
+            event = json.loads(message)
+            if event["type"] != "webhook":
+                continue  # auth_ok, kicked...
+
+            print(event["data"])  # traiter, puis confirmer
+            await ws.send(json.dumps({"type": "ack", "id": event["id"]}))
 
 asyncio.run(listen())
 ```
@@ -166,6 +216,7 @@ hooklet-cli status
 | `HOOKLET_QUEUE_EXPIRY` | `3600000` | Expiration des files inactives (1h) |
 | `HOOKLET_MAX_BODY_BYTES`| `1048576` | Taille max d'un webhook entrant (1 MB) |
 | `HOOKLET_WS_ORIGINS` | — | Liste d'origines autorisées (CORS) (ex: `https://app.com`) |
+| `HOOKLET_WS_PING_INTERVAL` | `30` | Intervalle des pings et délai de réponse max, en secondes (`0` = désactivé) |
 | `HOOKLET_LOG_LEVEL` | `info` | Niveau de log (`debug`, `info`, `warn`, `error`) |
 
 ---
@@ -193,3 +244,9 @@ flowchart LR
 1. **Proxy Inversé & TLS obligatoire** : Placez Nginx, Traefik ou Caddy devant Hooklet pour chiffrer le trafic en `HTTPS/WSS`.
 2. **Ne logguez pas les tokens** : Configurez votre proxy pour exclure l'entête HTTP `Authorization` de vos logs d'accès.
 3. **Administration à distance** : Protégez vos appels CLI distants avec `export HOOKLET_ADMIN_TOKEN=secret`.
+
+---
+
+## 📝 TODO
+
+- [ ] Créer des SDK clients qui utilisent systématiquement les acks (reconnexion et doublons gérés), pour des échanges plus propres et moins d'erreurs.
