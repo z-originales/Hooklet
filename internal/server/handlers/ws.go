@@ -18,7 +18,7 @@ import (
 	"hooklet/internal/queue"
 	"hooklet/internal/store"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
 	"github.com/coder/websocket"
 )
 

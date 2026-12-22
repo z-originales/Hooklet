@@ -6,7 +6,7 @@ import (
 
 	"hooklet/internal/api"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
 )
 
 // WriteJSON sends a JSON response with status 200.

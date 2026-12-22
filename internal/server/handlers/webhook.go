@@ -19,7 +19,7 @@ import (
 	"hooklet/internal/server/httpresponse"
 	"hooklet/internal/store"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
 )
 
 // WebhookHandler receives POST requests and publishes to RabbitMQ.
