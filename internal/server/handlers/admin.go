@@ -14,7 +14,7 @@ import (
 	"hooklet/internal/server/httpresponse"
 	"hooklet/internal/store"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
 )
 
 // maxAdminBodyBytes limits the size of admin request bodies to prevent OOM.

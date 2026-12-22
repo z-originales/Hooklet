@@ -9,7 +9,7 @@ import (
 	"hooklet/internal/server/auth"
 	"hooklet/internal/server/httpresponse"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
 )
 
 // middlewareSource adds logging context for the request source (tcp vs unix).

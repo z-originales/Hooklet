@@ -14,8 +14,8 @@ import (
 	"hooklet/internal/api"
 	"hooklet/internal/config"
 
+	"charm.land/log/v2"
 	"github.com/alecthomas/kong"
-	"github.com/charmbracelet/log"
 )
 
 // httpClientTimeout is the default timeout for HTTP requests from the CLI.

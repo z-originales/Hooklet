@@ -13,7 +13,7 @@ import (
 	"hooklet/internal/server/auth"
 	"hooklet/internal/store"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
 )
 
 // Server holds the service state and dependencies.

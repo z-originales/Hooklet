@@ -14,7 +14,7 @@ import (
 	"hooklet/internal/server"
 	"hooklet/internal/store"
 
-	"github.com/charmbracelet/log"
+	"charm.land/log/v2"
 )
 
 var Version = "dev"

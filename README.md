@@ -23,7 +23,7 @@ Pas besoin d'ouvrir de ports entrants sur vos applications ni d'utiliser ngrok.
 # Lancer RabbitMQ
 docker compose up -d rabbitmq
 
-# Compiler (Go 1.25+)
+# Compiler (Go 1.26+)
 go build -o hooklet ./cmd/service
 go build -o hooklet-cli ./cmd/cli
 

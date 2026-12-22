@@ -1,6 +1,6 @@
 services:
   rabbitmq:
-    image: rabbitmq:3-management
+    image: rabbitmq:4-management
     ports:
       - "127.0.0.1:${HOOKLET_E2E_RABBIT_PORT:-5672}:5672"
       - "127.0.0.1:${HOOKLET_E2E_RABBIT_MGMT_PORT:-15672}:15672"
