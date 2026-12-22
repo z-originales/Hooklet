@@ -240,6 +240,7 @@ hooklet-cli status
 | Variable d'environnement | Défaut | Description |
 |-------------------------|---------|-------------|
 | `PORT` | `8080` | Port HTTP |
+| `HOOKLET_CONSUMER_ADDR` | — | Adresse réservée aux consommateurs (ex : `10.0.2.1:8081`). `/ws` n'est alors plus servi sur `PORT` |
 | `RABBITMQ_URL` | | URL complète (écrase les variables HOST/PORT/USER/PASS) |
 | `RABBITMQ_HOST` / `PORT` | `localhost` / `5672` | Identifiants RabbitMQ |
 | `RABBITMQ_USER` / `PASS` | `guest` / `guest` | Identifiants RabbitMQ |
@@ -277,6 +278,36 @@ flowchart LR
 1. **Proxy Inversé & TLS obligatoire** : Placez Nginx, Traefik ou Caddy devant Hooklet pour chiffrer le trafic en `HTTPS/WSS`.
 2. **Ne logguez pas les tokens** : Configurez votre proxy pour exclure l'entête HTTP `Authorization` de vos logs d'accès.
 3. **Administration à distance** : Protégez vos appels CLI distants avec `export HOOKLET_ADMIN_TOKEN=secret`.
+
+### Séparer webhooks et consommateurs
+
+Pour recevoir les webhooks depuis Internet et n'accepter les consommateurs que sur un réseau privé (WireGuard par exemple), définissez `HOOKLET_CONSUMER_ADDR` :
+
+```bash
+HOOKLET_CONSUMER_ADDR=10.0.2.1:8081 ./hooklet
+```
+
+- `/ws` est servi uniquement sur cette adresse ; `/webhook/`, `/admin/` et `/api/status` restent sur `PORT`, qui écoute toujours sur toutes les interfaces.
+- L'adresse doit exister au démarrage (interface WireGuard montée), sinon Hooklet refuse de démarrer.
+- **HTTPS** : le proxy TLS continue de pointer vers `PORT`. Bloquez-y `/admin/`.
+- **WSS** : WireGuard chiffre déjà le trafic, `ws://10.0.2.1:8081/ws` suffit donc. Pour du `wss://`, utilisez `HOOKLET_CONSUMER_ADDR=127.0.0.1:8081` et faites écouter le proxy sur l'IP WireGuard :
+
+```nginx
+server {
+    listen 10.0.2.1:443 ssl;
+    ssl_certificate     /chemin/fullchain.pem;
+    ssl_certificate_key /chemin/privkey.pem;
+
+    location /ws {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+Avec Docker, le conteneur ne voit pas l'interface de l'hôte : utilisez `HOOKLET_CONSUMER_ADDR=:8081` et publiez `"10.0.2.1:8081:8081"` (ou `"127.0.0.1:8081:8081"` derrière un proxy).
 
 ---
 

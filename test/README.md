@@ -51,6 +51,7 @@ test/
     │       └── harness.go          Lifecycle, CLI/HTTP/WS helpers, assertion helpers
     ├── smoke/                      Fast tests — run on every PR (seconds)
     │   ├── admin_test.go           Admin transports + /api/status
+    │   ├── consumer_addr_test.go   HTTPS/WSS through a TLS proxy, dedicated consumer address
     │   ├── signature_test.go       Exact body and headers, provider signature check
     │   ├── webhook_test.go         Strict registration, 503, producer auth
     │   ├── ws_ack_test.go          Client acks: ordering and redelivery
@@ -139,6 +140,13 @@ Webhooks created with `--with-token` enforce producer authentication:
 
 #### `TestWebhookSignature`
 The consumer recomputes the provider's HMAC from the received body (indented JSON, form, empty, binary) and matches it with the forwarded signature header. Credentials (`X-Hooklet-Token`, `Authorization`, `Proxy-Authorization`, `Cookie`) are never forwarded.
+
+---
+
+### `consumer_addr_test.go`
+
+#### `TestTLSProxy`
+HTTPS publishing and WSS delivery through a TLS reverse proxy, with consumers on the main port and on `HOOKLET_CONSUMER_ADDR`. With a dedicated address, `/ws` is not served on the main port and nothing else is served on the consumer one.
 
 ---
 
