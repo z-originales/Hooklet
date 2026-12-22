@@ -1,10 +1,16 @@
 # Hooklet E2E and Integration Tests
 
-Most of this document covers the end-to-end tests. The [integration tests](#integration-tests-testintegration) are described at the end.
+| Suite | What it tests | Command |
+|---|---|---|
+| `test/e2e/smoke` | Core contracts of the service, in seconds | `just test-smoke` |
+| `test/e2e/heavy` | Slower scenarios: retention, pings, auth timeout | `just test-heavy` |
+| `test/integration` | The RabbitMQ client alone, without the service | `just test-integration` |
 
-End-to-end tests for the Hooklet service. These tests validate the product as a whole: they build and run the real binaries, drive real infrastructure, and assert real observable behavior. No internal packages are imported except `hooklet/internal/api` for shared constants.
+All of them need Docker, and CI runs them on every pull request. Unit tests live next to the code and run without Docker (`just test`).
 
-## Architecture
+## E2E architecture
+
+The end-to-end tests validate the product as a whole: they build and run the real binaries, drive real infrastructure, and assert real observable behavior. No internal packages are imported except `hooklet/internal/api` for shared constants.
 
 ### Black-box approach
 
@@ -31,7 +37,7 @@ Every test has its own service instance, database and socket file. Only RabbitMQ
 
 ### Admin transports
 
-The harness exposes three CLI helpers, each using a different transport:
+The harness exposes four CLI helpers, covering each transport and its failure cases:
 
 | Helper | Transport | Auth |
 |---|---|---|
@@ -52,14 +58,14 @@ test/
     ├── internal/
     │   └── harness/
     │       └── harness.go          Lifecycle, CLI/HTTP/WS helpers, assertion helpers
-    ├── smoke/                      Fast tests — run on every PR (seconds)
+    ├── smoke/                      Fast tests (seconds)
     │   ├── admin_test.go           Admin transports + /api/status
     │   ├── consumer_addr_test.go   HTTPS/WSS through a TLS proxy, dedicated consumer address
     │   ├── signature_test.go       Exact body and headers, provider signature check
     │   ├── webhook_test.go         Strict registration, 503, producer auth
     │   ├── ws_ack_test.go          Client acks: ordering and redelivery
     │   └── ws_test.go              Happy path delivery + WS auth rejections (quick)
-    └── heavy/                      Slower tests — run nightly / pre-release
+    └── heavy/                      Slower tests
         ├── retention_test.go       Offline queue retention + single active connection
         ├── ws_auth_test.go         Exhaustive WS auth negative cases (includes timeout)
         ├── ws_ping_test.go         Unresponsive clients are disconnected
@@ -81,10 +87,13 @@ No local RabbitMQ installation is needed. Testcontainers manages the containers.
 ## How to run
 
 ```bash
-# Smoke suite only (fast — suitable for every PR)
+# Everything, unit tests included
+just test-all
+
+# Smoke suite only (fast)
 go test -v ./test/e2e/smoke -count=1
 
-# Heavy suite (slower — nightly or pre-release)
+# Heavy suite (slower)
 go test -v ./test/e2e/heavy -count=1 -timeout 10m
 
 # Single test
@@ -129,7 +138,7 @@ Verifies all admin access paths in a single harness instance:
 Publishing to an unknown hash returns `404 Not Found`. Locks the "secure by default" rule.
 
 #### `TestWebhookWithoutConsumerReturns503`
-A registered webhook with no active WebSocket consumer returns `503 Service Unavailable`.
+A registered webhook whose topic has no consumer queue returns `503 Service Unavailable`.
 
 #### `TestProtectedWebhookProducerAuth`
 Webhooks created with `--with-token` enforce producer authentication:
@@ -180,7 +189,7 @@ With `ack=true`, the next message waits for the ack of the current one. Unacknow
 
 ## Heavy tests (`test/e2e/heavy`)
 
-Correct and important tests that take longer to run (auth timeouts, reconnection delays, multiple harness instances). Intended for nightly CI or pre-release validation.
+Correct and important tests that take longer to run (auth timeout, pings, reconnections).
 
 ### `retention_test.go`
 
@@ -203,7 +212,7 @@ Exhaustive matrix of WebSocket auth failures:
 | `empty_token` | `type: auth` but `token: ""` |
 | `wrong_type_value` | `type: subscribe` instead of `auth` |
 | `unknown_token` | Valid structure, token not in DB |
-| `auth_timeout` | No auth message sent — server closes after timeout (~10s) |
+| `auth_timeout` | No auth message sent — server closes after the timeout, set to 1s here |
 
 ---
 
