@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -23,8 +24,9 @@ type Server struct {
 	db        *store.Store
 	startedAt time.Time
 
-	tcpServer  *http.Server
-	unixServer *http.Server
+	tcpServer      *http.Server
+	consumerServer *http.Server // nil unless a consumer address is configured
+	unixServer     *http.Server
 }
 
 // New creates a new Server instance.
@@ -40,7 +42,7 @@ func New(cfg config.Config, db *store.Store, mq *queue.Client) *Server {
 // Start initializes the HTTP listeners and starts the server.
 func (s *Server) Start() error {
 	// Setup router
-	mux := s.newRouter()
+	mux, consumerMux := s.newRouters()
 
 	if s.cfg.AdminToken == "" && s.cfg.AdminDebug {
 		log.Warn("Admin auth is disabled in debug mode", "note", "set HOOKLET_ADMIN_TOKEN or disable HOOKLET_ADMIN_DEBUG")
@@ -53,6 +55,19 @@ func (s *Server) Start() error {
 		return err
 	}
 	log.Info("Listening on TCP", "addr", addr)
+
+	// Create listener for consumers. Never fall back to the main port on error.
+	var consumerListener net.Listener
+	if s.cfg.ConsumerAddr != "" {
+		consumerListener, err = net.Listen("tcp", s.cfg.ConsumerAddr)
+		if err != nil {
+			tcpListener.Close()
+			return fmt.Errorf("failed to listen on HOOKLET_CONSUMER_ADDR: %w", err)
+		}
+		log.Info("Consumers served on dedicated address only", "addr", consumerListener.Addr())
+	} else {
+		log.Info("Consumers served on main port", "addr", addr)
+	}
 
 	// Create listener for Admin/Local Unix Socket
 	// Clean up old socket file first
@@ -87,6 +102,16 @@ func (s *Server) Start() error {
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
+	if consumerListener != nil {
+		s.consumerServer = &http.Server{
+			Handler:           middlewareSource("consumer", consumerMux),
+			ReadTimeout:       readTimeout,
+			WriteTimeout:      writeTimeout,
+			IdleTimeout:       idleTimeout,
+			ReadHeaderTimeout: readHeaderTimeout,
+		}
+	}
+
 	// Unix socket server uses a special handler that injects admin bypass context
 	trustedHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := auth.WithAdminBypass(r.Context())
@@ -106,6 +131,15 @@ func (s *Server) Start() error {
 			log.Error("TCP Server failed", "error", err)
 		}
 	}()
+
+	// Start consumer server
+	if consumerListener != nil {
+		go func() {
+			if err := s.consumerServer.Serve(consumerListener); err != http.ErrServerClosed {
+				log.Error("Consumer Server failed", "error", err)
+			}
+		}()
+	}
 
 	// Start Unix socket server
 	if unixListener != nil {
@@ -127,6 +161,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if err := s.tcpServer.Shutdown(ctx); err != nil {
 		log.Error("TCP server shutdown error", "error", err)
 		errs = append(errs, err)
+	}
+
+	if s.consumerServer != nil {
+		log.Info("Shutting down consumer server...")
+		if err := s.consumerServer.Shutdown(ctx); err != nil {
+			log.Error("Consumer server shutdown error", "error", err)
+			errs = append(errs, err)
+		}
 	}
 
 	if s.unixServer != nil {

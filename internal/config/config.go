@@ -34,6 +34,7 @@ const (
 // Config holds the service configuration.
 type Config struct {
 	Port                         string
+	ConsumerAddr                 string // empty serves consumers on Port
 	DBPath                       string
 	RabbitURL                    string
 	RabbitHost                   string
@@ -62,6 +63,7 @@ type Config struct {
 func Load() Config {
 	cfg := Config{
 		Port:                         getEnv("PORT", DefaultPort),
+		ConsumerAddr:                 os.Getenv("HOOKLET_CONSUMER_ADDR"),
 		DBPath:                       getEnv("HOOKLET_DB_PATH", DefaultDBPath),
 		RabbitURL:                    os.Getenv("RABBITMQ_URL"),
 		RabbitHost:                   getEnv("RABBITMQ_HOST", DefaultRabbitHost),
