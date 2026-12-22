@@ -30,7 +30,7 @@ import (
 // separate RabbitMQ containers for what is fundamentally the same infra.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestAdminTransports(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// ── 1. Unix socket: create + list webhook without any token ──────────────
 	// The server grants implicit admin trust to connections arriving on the
@@ -104,7 +104,7 @@ func TestAdminTransports(t *testing.T) {
 // sanity check that the whole stack (service + RabbitMQ) is wired together.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestStatusEndpoint(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	resp := h.Get(api.RouteStatus)
 	defer resp.Body.Close()

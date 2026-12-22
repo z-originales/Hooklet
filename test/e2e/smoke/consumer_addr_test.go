@@ -21,7 +21,7 @@ import (
 // proxy, with consumers on the main port and on a dedicated address.
 func TestTLSProxy(t *testing.T) {
 	t.Run("main_port", func(t *testing.T) {
-		h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+		h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 		proxy := startTLSProxy(t, h.ServiceURL())
 		assertTLSDelivery(t, h, proxy, proxy)
 	})
@@ -35,7 +35,7 @@ func TestTLSProxy(t *testing.T) {
 		l.Close()
 
 		h := harness.New(t,
-			harness.WithRabbitPort(sharedRabbitPort),
+			harness.WithRabbitURL(sharedRabbitURL),
 			harness.WithEnv("HOOKLET_CONSUMER_ADDR", addr),
 		)
 		mainProxy := startTLSProxy(t, h.ServiceURL())

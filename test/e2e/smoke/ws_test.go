@@ -34,7 +34,7 @@ import (
 //
 // ─────────────────────────────────────────────────────────────────────────────
 func TestWebhookDeliveryHappyPath(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Register a webhook (creates the topic in the DB)
 	whOut, err := h.CLI("webhook", "create", "delivery-hook")
@@ -100,7 +100,7 @@ func TestWebhookDeliveryHappyPath(t *testing.T) {
 // Each sub-test connects a fresh WebSocket so failures are independent.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestWebSocketAuthRejections(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// We need at least one registered topic so the WS endpoint accepts the path.
 	// Without a topic the server returns 400 before the WS upgrade.

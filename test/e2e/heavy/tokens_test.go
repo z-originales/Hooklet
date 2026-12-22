@@ -28,7 +28,7 @@ import (
 // a compromised producer token needs to be regenerated without downtime.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestWebhookTokenLifecycle(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Create a webhook without a token initially
 	out, err := h.CLI("webhook", "create", "token-lifecycle-hook")
@@ -97,7 +97,7 @@ func TestWebhookTokenLifecycle(t *testing.T) {
 // must use the new token; the old token must be rejected.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestConsumerTokenRegeneration(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Create a webhook + consumer
 	_, err := h.CLI("webhook", "create", "regen-hook")

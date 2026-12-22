@@ -1,4 +1,6 @@
-# Hooklet E2E Tests
+# Hooklet E2E and Integration Tests
+
+Most of this document covers the end-to-end tests. The [integration tests](#integration-tests-testintegration) are described at the end.
 
 End-to-end tests for the Hooklet service. These tests validate the product as a whole: they build and run the real binaries, drive real infrastructure, and assert real observable behavior. No internal packages are imported except `hooklet/internal/api` for shared constants.
 
@@ -14,18 +16,18 @@ Tests operate exclusively through the three external interfaces that real operat
 
 ### Harness lifecycle
 
-Each test calls `harness.New(t)` which does the following, in order:
+Each package (`smoke`, `heavy`) starts one RabbitMQ container in its `TestMain` with [Testcontainers](https://golang.testcontainers.org/), and removes it at the end. If the test process is killed, Testcontainers' cleanup container (Ryuk) removes it.
 
-1. Builds the `service` and `cli` binaries once per `go test` invocation (cached via `sync.Once`)
-2. Picks three free TCP ports (service HTTP, RabbitMQ AMQP, RabbitMQ management)
+Each test then calls `harness.New(t, harness.WithRabbitURL(sharedRabbitURL))` which does the following, in order:
+
+1. Builds the `service` and `cli` binaries once per test package (cached via `sync.Once`)
+2. Picks a free TCP port for the service
 3. Creates an isolated temp directory for the DB file and socket path
-4. Starts a dedicated RabbitMQ container via `docker compose` using `test/docker-compose.yml`
-5. Polls the container health status via `--wait`
-6. Starts the `service` binary with isolated env vars pointing at the temp DB and the dedicated RabbitMQ port
-7. Polls `GET /api/status` until it returns `200 OK`
-8. Registers a `t.Cleanup` that kills the service, tears down the Docker project, and removes the temp dir
+4. Starts the `service` binary with isolated env vars pointing at the temp DB and the shared RabbitMQ
+5. Polls `GET /api/status` until RabbitMQ is reported as connected
+6. Registers a `t.Cleanup` that kills the service and removes the temp dir
 
-Every test runs against its own isolated service instance, database, socket file, and RabbitMQ container. Tests share nothing.
+Every test has its own service instance, database and socket file. Only RabbitMQ is shared within a package.
 
 ### Admin transports
 
@@ -44,7 +46,8 @@ The harness exposes three CLI helpers, each using a different transport:
 
 ```
 test/
-├── docker-compose.yml              RabbitMQ service definition
+├── integration/
+│   └── queue_test.go               RabbitMQ client against a real broker
 └── e2e/
     ├── internal/
     │   └── harness/
@@ -69,9 +72,9 @@ test/
 ## Prerequisites
 
 - Go (any version that builds the module)
-- Docker with the Compose plugin
+- Docker
 
-No local RabbitMQ installation is needed. The suite manages its own containers.
+No local RabbitMQ installation is needed. Testcontainers manages the containers.
 
 ---
 
@@ -86,6 +89,9 @@ go test -v ./test/e2e/heavy -count=1 -timeout 10m
 
 # Single test
 go test -v ./test/e2e/smoke -run TestWebhookDeliveryHappyPath -count=1
+
+# Integration tests (RabbitMQ client)
+go test -v ./test/integration -count=1
 
 # Full e2e (both suites)
 go test -v ./test/e2e/... -count=1 -timeout 15m

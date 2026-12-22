@@ -4,8 +4,8 @@
 // the package. This replaces the old pattern of spinning up one container per
 // harness, reducing Docker overhead from N containers to 1.
 //
-// All test functions receive the shared port via sharedRabbitPort and pass it
-// to their harness with harness.WithRabbitPort(sharedRabbitPort).
+// All test functions receive the shared AMQP URL via sharedRabbitURL and pass it
+// to their harness with harness.WithRabbitURL(sharedRabbitURL).
 package smoke
 
 import (
@@ -15,13 +15,13 @@ import (
 	"hooklet/test/e2e/internal/harness"
 )
 
-// sharedRabbitPort is set once by TestMain and consumed by every test via
-// harness.WithRabbitPort. It is package-level so all test files can read it.
-var sharedRabbitPort int
+// sharedRabbitURL is set once by TestMain and consumed by every test via
+// harness.WithRabbitURL. It is package-level so all test files can read it.
+var sharedRabbitURL string
 
 func TestMain(m *testing.M) {
-	port, cleanup := harness.StartSharedRabbit()
-	sharedRabbitPort = port
+	url, cleanup := harness.StartSharedRabbit()
+	sharedRabbitURL = url
 	code := m.Run()
 	cleanup()
 	os.Exit(code)

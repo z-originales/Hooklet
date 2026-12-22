@@ -13,7 +13,7 @@ import (
 // and closes the connection of those that do not.
 func TestWSPing(t *testing.T) {
 	h := harness.New(t,
-		harness.WithRabbitPort(sharedRabbitPort),
+		harness.WithRabbitURL(sharedRabbitURL),
 		harness.WithEnv("HOOKLET_WS_PING_INTERVAL", "1"),
 	)
 

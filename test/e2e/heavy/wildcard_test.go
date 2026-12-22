@@ -33,7 +33,7 @@ import (
 //
 // ─────────────────────────────────────────────────────────────────────────────
 func TestWildcardSubscriptionRules(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Create concrete topics that the consumer will try to access.
 	// Topics must exist as webhooks so the server knows about them.
@@ -116,7 +116,7 @@ func TestWildcardSubscriptionRules(t *testing.T) {
 // handled by the authorization logic.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestGlobalWildcardSubscriber(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Create a couple of topics
 	for _, name := range []string{"payments.created", "shipments.updated"} {

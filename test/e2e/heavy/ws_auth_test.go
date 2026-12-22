@@ -46,7 +46,7 @@ func writeWS(t *testing.T, conn *websocket.Conn, msg []byte) {
 func TestWSAuthNegativeCases(t *testing.T) {
 	// HOOKLET_WS_AUTH_TIMEOUT=1 keeps the auth_timeout sub-test to ~1s instead of ~10s.
 	h := harness.New(t,
-		harness.WithRabbitPort(sharedRabbitPort),
+		harness.WithRabbitURL(sharedRabbitURL),
 		harness.WithEnv("HOOKLET_WS_AUTH_TIMEOUT", "1"),
 	)
 
