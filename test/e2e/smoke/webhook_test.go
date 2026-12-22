@@ -26,7 +26,7 @@ import (
 // contract of the service.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestWebhookStrictRegistration(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	resp := h.Post(api.RoutePublish+"not-a-real-hash", map[string]string{"event": "test"}, nil)
 	defer resp.Body.Close()
@@ -44,7 +44,7 @@ func TestWebhookStrictRegistration(t *testing.T) {
 // consumer has connected.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestWebhookWithoutConsumerReturns503(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Register a webhook — this creates the topic but no queue yet
 	out, err := h.CLI("webhook", "create", "no-consumer-hook")
@@ -74,7 +74,7 @@ func TestWebhookWithoutConsumerReturns503(t *testing.T) {
 // route actually exists in RabbitMQ (otherwise 503 would mask the 401/202).
 // ─────────────────────────────────────────────────────────────────────────────
 func TestProtectedWebhookProducerAuth(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Create a webhook that requires a producer token
 	out, err := h.CLI("webhook", "create", "protected-hook", "--with-token")

@@ -19,7 +19,7 @@ import (
 // signature: the signature header is forwarded and the body is restored byte
 // for byte, whatever its content. Credentials must never reach the consumer.
 func TestWebhookSignature(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	whOut, err := h.CLI("webhook", "create", "signed-hook", "--with-token")
 	if err != nil {

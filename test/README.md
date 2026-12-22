@@ -1,8 +1,16 @@
-# Hooklet E2E Tests
+# Hooklet E2E and Integration Tests
 
-End-to-end tests for the Hooklet service. These tests validate the product as a whole: they build and run the real binaries, drive real infrastructure, and assert real observable behavior. No internal packages are imported except `hooklet/internal/api` for shared constants.
+| Suite | What it tests | Command |
+|---|---|---|
+| `test/e2e/smoke` | Core contracts of the service, in seconds | `just test-smoke` |
+| `test/e2e/heavy` | Slower scenarios: retention, pings, auth timeout | `just test-heavy` |
+| `test/integration` | The RabbitMQ client alone, without the service | `just test-integration` |
 
-## Architecture
+All of them need Docker, and CI runs them on every pull request. Unit tests live next to the code and run without Docker (`just test`).
+
+## E2E architecture
+
+The end-to-end tests validate the product as a whole: they build and run the real binaries, drive real infrastructure, and assert real observable behavior. No internal packages are imported except `hooklet/internal/api` for shared constants.
 
 ### Black-box approach
 
@@ -14,22 +22,22 @@ Tests operate exclusively through the three external interfaces that real operat
 
 ### Harness lifecycle
 
-Each test calls `harness.New(t)` which does the following, in order:
+Each package (`smoke`, `heavy`) starts one RabbitMQ container in its `TestMain` with [Testcontainers](https://golang.testcontainers.org/), and removes it at the end. If the test process is killed, Testcontainers' cleanup container (Ryuk) removes it.
 
-1. Builds the `service` and `cli` binaries once per `go test` invocation (cached via `sync.Once`)
-2. Picks three free TCP ports (service HTTP, RabbitMQ AMQP, RabbitMQ management)
+Each test then calls `harness.New(t, harness.WithRabbitURL(sharedRabbitURL))` which does the following, in order:
+
+1. Builds the `service` and `cli` binaries once per test package (cached via `sync.Once`)
+2. Picks a free TCP port for the service
 3. Creates an isolated temp directory for the DB file and socket path
-4. Starts a dedicated RabbitMQ container via `docker compose` using `test/docker-compose.yml`
-5. Polls the container health status via `--wait`
-6. Starts the `service` binary with isolated env vars pointing at the temp DB and the dedicated RabbitMQ port
-7. Polls `GET /api/status` until it returns `200 OK`
-8. Registers a `t.Cleanup` that kills the service, tears down the Docker project, and removes the temp dir
+4. Starts the `service` binary with isolated env vars pointing at the temp DB and the shared RabbitMQ
+5. Polls `GET /api/status` until RabbitMQ is reported as connected
+6. Registers a `t.Cleanup` that kills the service and removes the temp dir
 
-Every test runs against its own isolated service instance, database, socket file, and RabbitMQ container. Tests share nothing.
+Every test has its own service instance, database and socket file. Only RabbitMQ is shared within a package.
 
 ### Admin transports
 
-The harness exposes three CLI helpers, each using a different transport:
+The harness exposes four CLI helpers, covering each transport and its failure cases:
 
 | Helper | Transport | Auth |
 |---|---|---|
@@ -44,19 +52,20 @@ The harness exposes three CLI helpers, each using a different transport:
 
 ```
 test/
-├── docker-compose.yml              RabbitMQ service definition
+├── integration/
+│   └── queue_test.go               RabbitMQ client against a real broker
 └── e2e/
     ├── internal/
     │   └── harness/
     │       └── harness.go          Lifecycle, CLI/HTTP/WS helpers, assertion helpers
-    ├── smoke/                      Fast tests — run on every PR (seconds)
+    ├── smoke/                      Fast tests (seconds)
     │   ├── admin_test.go           Admin transports + /api/status
     │   ├── consumer_addr_test.go   HTTPS/WSS through a TLS proxy, dedicated consumer address
     │   ├── signature_test.go       Exact body and headers, provider signature check
     │   ├── webhook_test.go         Strict registration, 503, producer auth
     │   ├── ws_ack_test.go          Client acks: ordering and redelivery
     │   └── ws_test.go              Happy path delivery + WS auth rejections (quick)
-    └── heavy/                      Slower tests — run nightly / pre-release
+    └── heavy/                      Slower tests
         ├── retention_test.go       Offline queue retention + single active connection
         ├── ws_auth_test.go         Exhaustive WS auth negative cases (includes timeout)
         ├── ws_ping_test.go         Unresponsive clients are disconnected
@@ -69,23 +78,29 @@ test/
 ## Prerequisites
 
 - Go (any version that builds the module)
-- Docker with the Compose plugin
+- Docker
 
-No local RabbitMQ installation is needed. The suite manages its own containers.
+No local RabbitMQ installation is needed. Testcontainers manages the containers.
 
 ---
 
 ## How to run
 
 ```bash
-# Smoke suite only (fast — suitable for every PR)
+# Everything, unit tests included
+just test-all
+
+# Smoke suite only (fast)
 go test -v ./test/e2e/smoke -count=1
 
-# Heavy suite (slower — nightly or pre-release)
+# Heavy suite (slower)
 go test -v ./test/e2e/heavy -count=1 -timeout 10m
 
 # Single test
 go test -v ./test/e2e/smoke -run TestWebhookDeliveryHappyPath -count=1
+
+# Integration tests (RabbitMQ client)
+go test -v ./test/integration -count=1
 
 # Full e2e (both suites)
 go test -v ./test/e2e/... -count=1 -timeout 15m
@@ -123,7 +138,7 @@ Verifies all admin access paths in a single harness instance:
 Publishing to an unknown hash returns `404 Not Found`. Locks the "secure by default" rule.
 
 #### `TestWebhookWithoutConsumerReturns503`
-A registered webhook with no active WebSocket consumer returns `503 Service Unavailable`.
+A registered webhook whose topic has no consumer queue returns `503 Service Unavailable`.
 
 #### `TestProtectedWebhookProducerAuth`
 Webhooks created with `--with-token` enforce producer authentication:
@@ -174,7 +189,7 @@ With `ack=true`, the next message waits for the ack of the current one. Unacknow
 
 ## Heavy tests (`test/e2e/heavy`)
 
-Correct and important tests that take longer to run (auth timeouts, reconnection delays, multiple harness instances). Intended for nightly CI or pre-release validation.
+Correct and important tests that take longer to run (auth timeout, pings, reconnections).
 
 ### `retention_test.go`
 
@@ -197,7 +212,7 @@ Exhaustive matrix of WebSocket auth failures:
 | `empty_token` | `type: auth` but `token: ""` |
 | `wrong_type_value` | `type: subscribe` instead of `auth` |
 | `unknown_token` | Valid structure, token not in DB |
-| `auth_timeout` | No auth message sent — server closes after timeout (~10s) |
+| `auth_timeout` | No auth message sent — server closes after the timeout, set to 1s here |
 
 ---
 
@@ -232,3 +247,23 @@ Consumer subscribed to `orders.*`. Table-driven authorization matrix:
 
 #### `TestGlobalWildcardSubscriber`
 Consumer subscribed to `**` is authorized for any topic including multi-topic connections.
+
+---
+
+## Integration tests (`test/integration`)
+
+These call `internal/queue` directly, without the service, against a RabbitMQ container started by Testcontainers. They cover what is hard to trigger from the outside.
+
+| Test | What is verified |
+|---|---|
+| `TestNewClient_Unreachable` | Connecting to an unreachable broker returns an error |
+| `TestPublish_NoRoute` | Publishing without any bound queue returns `ErrNoRoute` |
+| `TestPublish_Concurrent` | Publishers sharing pooled channels each get their own result |
+| `TestSubscribe_Patterns` | `*` and `**` are routed as documented |
+| `TestSubscribe_OverlappingTopics` | Overlapping subscriptions deliver a message once |
+| `TestSubscribe_Prefetch` | The next message waits for the ack of the current one |
+| `TestSubscribe_RedeliversUnacked` | Unacknowledged messages come back on the next subscription |
+| `TestMessageTTL` | Offline messages are kept before the TTL and dropped after |
+| `TestQueueExpiry` | A queue is removed once unused, never while in use |
+| `TestReconnect` | The client survives a broker outage without losing stored messages |
+| `TestClose` | `Close` ends subscriptions, blocks publishing and can be called twice |

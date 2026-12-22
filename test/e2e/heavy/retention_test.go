@@ -33,7 +33,7 @@ import (
 //
 // ─────────────────────────────────────────────────────────────────────────────
 func TestOfflineQueueRetention(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Set up webhook + subscribed consumer
 	whOut, err := h.CLI("webhook", "create", "retention-hook")
@@ -99,7 +99,7 @@ func TestOfflineQueueRetention(t *testing.T) {
 // and having two connections simultaneously would cause duplicate deliveries.
 // ─────────────────────────────────────────────────────────────────────────────
 func TestSingleActiveConnectionPerConsumer(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	// Set up webhook + consumer
 	whOut, err := h.CLI("webhook", "create", "kick-hook")

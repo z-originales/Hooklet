@@ -15,7 +15,7 @@ import (
 //   - an unacknowledged message is redelivered on reconnection
 //   - an acknowledged message is not
 func TestWebhookClientAck(t *testing.T) {
-	h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+	h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 
 	whOut, err := h.CLI("webhook", "create", "ack-hook")
 	if err != nil {

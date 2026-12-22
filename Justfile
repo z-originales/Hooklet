@@ -93,15 +93,20 @@ vet:
 
 [unix]
 [group("dev")]
-[doc("Run unit tests (excludes e2e — no Docker required)")]
+[doc("Run unit tests (no Docker required)")]
 test:
-    go test -cover $(go list ./... | grep -v 'hooklet/test/e2e')
+    go test -cover $(go list ./... | grep -v 'hooklet/test/')
 
 [windows]
 [group("dev")]
-[doc("Run unit tests (excludes e2e — no Docker required)")]
+[doc("Run unit tests (no Docker required)")]
 test:
-    go test -cover (go list ./... | Where-Object { $_ -notmatch 'hooklet/test/e2e' })
+    go test -cover (go list ./... | Where-Object { $_ -notmatch 'hooklet/test/' })
+
+[group("dev")]
+[doc("Run integration tests (RabbitMQ client, requires Docker)")]
+test-integration:
+    go test -v -count=1 -timeout 3m ./test/integration/...
 
 [group("dev")]
 [doc("Run smoke e2e suite (fast, ~seconds, requires Docker)")]
@@ -124,5 +129,6 @@ check:
 [doc("Perform all the test")]
 test-all:
     just check
+    just test-integration
     just test-smoke
     just test-heavy

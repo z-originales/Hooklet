@@ -6,7 +6,7 @@
 //
 // RabbitMQ is NOT started per-test. Instead each test suite (smoke, heavy)
 // starts a single shared RabbitMQ via StartSharedRabbit in its TestMain,
-// then passes the allocated port to every harness via WithRabbitPort.
+// then passes its AMQP URL to every harness via WithRabbitURL.
 // This reduces Docker overhead from N containers to 1 per package.
 //
 // Each test that calls New gets its own isolated service instance:
@@ -16,11 +16,11 @@
 // Typical usage in a test package:
 //
 //	// main_test.go
-//	var sharedRabbitPort int
+//	var sharedRabbitURL string
 //
 //	func TestMain(m *testing.M) {
-//	    port, cleanup := harness.StartSharedRabbit()
-//	    sharedRabbitPort = port
+//	    url, cleanup := harness.StartSharedRabbit()
+//	    sharedRabbitURL = url
 //	    code := m.Run()
 //	    cleanup()
 //	    os.Exit(code)
@@ -28,7 +28,7 @@
 //
 //	// any_test.go
 //	func TestSomething(t *testing.T) {
-//	    h := harness.New(t, harness.WithRabbitPort(sharedRabbitPort))
+//	    h := harness.New(t, harness.WithRabbitURL(sharedRabbitURL))
 //	    // use h.CLI(), h.Post(), h.ConnectWS(), etc.
 //	}
 package harness
@@ -52,6 +52,8 @@ import (
 	"hooklet/internal/api"
 
 	"github.com/coder/websocket"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 )
 
 // ─────────────────────────────────────────────
@@ -139,64 +141,35 @@ func freePort() (int, error) {
 // Shared RabbitMQ (one per test package)
 // ─────────────────────────────────────────────
 
+// rabbitImage matches the RabbitMQ image of the root docker-compose.yml.
+const rabbitImage = "rabbitmq:4-alpine"
+
 // StartSharedRabbit starts a single RabbitMQ container intended to be shared
 // by all tests in a package. Call this from TestMain and pass the returned
-// port to every harness via WithRabbitPort.
+// AMQP URL to every harness via WithRabbitURL.
 //
-// The returned cleanup function must be called after m.Run() returns.
-//
-//	func TestMain(m *testing.M) {
-//	    port, cleanup := harness.StartSharedRabbit()
-//	    defer cleanup()
-//	    os.Exit(m.Run())
-//	}
-func StartSharedRabbit() (rabbitPort int, cleanup func()) {
-	rabbitPort, err := freePort()
-	if err != nil {
-		panic(fmt.Sprintf("harness: free port (rabbit): %v", err))
-	}
-	mgmtPort, err := freePort()
-	if err != nil {
-		panic(fmt.Sprintf("harness: free port (rabbit mgmt): %v", err))
-	}
+// The returned cleanup function must be called after m.Run() returns. If the
+// test process dies before that, Testcontainers removes the container itself.
+func StartSharedRabbit() (rabbitURL string, cleanup func()) {
+	ctx := context.Background()
 
-	root, err := repoRoot()
-	if err != nil {
-		panic(fmt.Sprintf("harness: repo root: %v", err))
-	}
-	composeFile := filepath.Join(root, "test", "docker-compose.yml")
-
-	// Use a unique project name so multiple packages can coexist.
-	projectID := fmt.Sprintf("hooklet-shared-%d", rabbitPort)
-
-	env := append(os.Environ(),
-		fmt.Sprintf("HOOKLET_E2E_RABBIT_PORT=%d", rabbitPort),
-		fmt.Sprintf("HOOKLET_E2E_RABBIT_MGMT_PORT=%d", mgmtPort),
-	)
-
-	up := exec.Command("docker", "compose",
-		"-f", composeFile,
-		"-p", projectID,
-		"up", "-d", "--wait",
-	)
-	up.Env = env
-	up.Stdout = os.Stderr
-	up.Stderr = os.Stderr
-	if err := up.Run(); err != nil {
-		panic(fmt.Sprintf("harness: docker compose up (shared): %v", err))
-	}
-
+	container, err := rabbitmq.Run(ctx, rabbitImage)
 	cleanup = func() {
-		down := exec.Command("docker", "compose",
-			"-f", composeFile,
-			"-p", projectID,
-			"down", "--volumes",
-		)
-		down.Stdout = os.Stderr
-		down.Stderr = os.Stderr
-		down.Run() //nolint:errcheck
+		if err := testcontainers.TerminateContainer(container); err != nil {
+			fmt.Fprintf(os.Stderr, "harness: terminate RabbitMQ: %v\n", err)
+		}
 	}
-	return rabbitPort, cleanup
+	if err != nil {
+		cleanup()
+		panic(fmt.Sprintf("harness: start RabbitMQ: %v", err))
+	}
+
+	rabbitURL, err = container.AmqpURL(ctx)
+	if err != nil {
+		cleanup()
+		panic(fmt.Sprintf("harness: RabbitMQ URL: %v", err))
+	}
+	return rabbitURL, cleanup
 }
 
 // ─────────────────────────────────────────────
@@ -207,20 +180,18 @@ func StartSharedRabbit() (rabbitPort int, cleanup func()) {
 type Option func(*harnessConfig)
 
 type harnessConfig struct {
-	// rabbitPort is the port of an already-running RabbitMQ to connect to.
-	// When 0, New will skip RabbitMQ startup (caller must have started it).
-	rabbitPort int
+	// rabbitURL is the AMQP URL of an already-running RabbitMQ (required).
+	rabbitURL string
 	// extraEnv holds additional KEY=VALUE pairs injected into the service process.
 	// They override any default env var set by startService.
 	extraEnv []string
 }
 
-// WithRabbitPort instructs the harness to connect to an already-running
-// RabbitMQ on the given port instead of starting its own container.
-// Use this when you start a shared RabbitMQ via StartSharedRabbit in TestMain.
-func WithRabbitPort(port int) Option {
+// WithRabbitURL sets the RabbitMQ the service connects to, as returned by
+// StartSharedRabbit.
+func WithRabbitURL(url string) Option {
 	return func(c *harnessConfig) {
-		c.rabbitPort = port
+		c.rabbitURL = url
 	}
 }
 
@@ -228,7 +199,7 @@ func WithRabbitPort(port int) Option {
 // process. Useful for overriding timeouts or feature flags in individual tests.
 //
 //	harness.New(t,
-//	    harness.WithRabbitPort(sharedRabbitPort),
+//	    harness.WithRabbitURL(sharedRabbitURL),
 //	    harness.WithEnv("HOOKLET_WS_AUTH_TIMEOUT", "1"),
 //	)
 func WithEnv(key, value string) Option {
@@ -258,14 +229,16 @@ type Harness struct {
 // It builds binaries (once), then starts the service and waits for
 // /api/status to return 200. Cleanup is registered automatically via t.Cleanup.
 //
-// You MUST pass WithRabbitPort(port) unless you want the legacy per-test
-// RabbitMQ behaviour (which is kept for backward-compat but is slow).
+// WithRabbitURL is required.
 func New(t *testing.T, opts ...Option) *Harness {
 	t.Helper()
 
 	cfg := &harnessConfig{}
 	for _, o := range opts {
 		o(cfg)
+	}
+	if cfg.rabbitURL == "" {
+		t.Fatal("harness: WithRabbitURL is required")
 	}
 
 	svcBin, cliBin, err := buildBinaries()
@@ -297,83 +270,16 @@ func New(t *testing.T, opts ...Option) *Harness {
 		svcPort:    svcPort,
 	}
 
-	// If no shared RabbitMQ port was provided, start a dedicated one.
-	// This path is kept for backward-compat but should be avoided in new tests.
-	rabbitPort := cfg.rabbitPort
-	var rabbitCleanup func()
-	if rabbitPort == 0 {
-		t.Log("harness: WARNING — no shared RabbitMQ port provided; starting a dedicated container (slow)")
-		rabbitPort, rabbitCleanup = h.startDedicatedRabbit()
-	}
-
 	// Start service binary
-	h.startService(tmpDir, svcPort, rabbitPort, cfg.extraEnv)
+	h.startService(tmpDir, svcPort, cfg.rabbitURL, cfg.extraEnv)
 
 	// Register teardown
 	t.Cleanup(func() {
 		h.stopService()
 		os.RemoveAll(tmpDir)
-		if rabbitCleanup != nil {
-			rabbitCleanup()
-		}
 	})
 
 	return h
-}
-
-// ─────────────────────────────────────────────
-// Dedicated RabbitMQ (legacy / fallback)
-// ─────────────────────────────────────────────
-
-// startDedicatedRabbit starts a per-test RabbitMQ container (legacy path).
-// Returns the allocated AMQP port and a cleanup function.
-func (h *Harness) startDedicatedRabbit() (rabbitPort int, cleanup func()) {
-	h.t.Helper()
-
-	rabbitPort, err := freePort()
-	if err != nil {
-		h.t.Fatalf("harness: free port (rabbit): %v", err)
-	}
-	mgmtPort, err := freePort()
-	if err != nil {
-		h.t.Fatalf("harness: free port (rabbit mgmt): %v", err)
-	}
-
-	root, err := repoRoot()
-	if err != nil {
-		h.t.Fatalf("harness: repo root: %v", err)
-	}
-	composeFile := filepath.Join(root, "test", "docker-compose.yml")
-	projectID := fmt.Sprintf("hooklet-e2e-%d", h.svcPort)
-
-	env := append(os.Environ(),
-		fmt.Sprintf("HOOKLET_E2E_RABBIT_PORT=%d", rabbitPort),
-		fmt.Sprintf("HOOKLET_E2E_RABBIT_MGMT_PORT=%d", mgmtPort),
-	)
-
-	up := exec.Command("docker", "compose",
-		"-f", composeFile,
-		"-p", projectID,
-		"up", "-d", "--wait",
-	)
-	up.Env = env
-	up.Stdout = os.Stderr
-	up.Stderr = os.Stderr
-	if err := up.Run(); err != nil {
-		h.t.Fatalf("harness: docker compose up: %v", err)
-	}
-
-	cleanup = func() {
-		down := exec.Command("docker", "compose",
-			"-f", composeFile,
-			"-p", projectID,
-			"down", "--volumes",
-		)
-		down.Stdout = os.Stderr
-		down.Stderr = os.Stderr
-		down.Run() //nolint:errcheck
-	}
-	return rabbitPort, cleanup
 }
 
 // ─────────────────────────────────────────────
@@ -382,15 +288,12 @@ func (h *Harness) startDedicatedRabbit() (rabbitPort int, cleanup func()) {
 
 // startService launches the service binary and waits for /api/status to return 200.
 // extraEnv entries are appended last, so they override the defaults.
-func (h *Harness) startService(tmpDir string, svcPort, rabbitPort int, extraEnv []string) {
+func (h *Harness) startService(tmpDir string, svcPort int, rabbitURL string, extraEnv []string) {
 	h.t.Helper()
 
 	env := append(os.Environ(),
 		fmt.Sprintf("PORT=%d", svcPort),
-		"RABBITMQ_HOST=127.0.0.1",
-		fmt.Sprintf("RABBITMQ_PORT=%d", rabbitPort),
-		"RABBITMQ_USER=guest",
-		"RABBITMQ_PASS=guest",
+		fmt.Sprintf("RABBITMQ_URL=%s", rabbitURL),
 		fmt.Sprintf("HOOKLET_DB_PATH=%s", filepath.Join(tmpDir, "hooklet.db")),
 		fmt.Sprintf("HOOKLET_SOCKET=%s", h.socketPath),
 		fmt.Sprintf("HOOKLET_ADMIN_TOKEN=%s", h.adminToken),
