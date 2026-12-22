@@ -238,3 +238,23 @@ Consumer subscribed to `orders.*`. Table-driven authorization matrix:
 
 #### `TestGlobalWildcardSubscriber`
 Consumer subscribed to `**` is authorized for any topic including multi-topic connections.
+
+---
+
+## Integration tests (`test/integration`)
+
+These call `internal/queue` directly, without the service, against a RabbitMQ container started by Testcontainers. They cover what is hard to trigger from the outside.
+
+| Test | What is verified |
+|---|---|
+| `TestNewClient_Unreachable` | Connecting to an unreachable broker returns an error |
+| `TestPublish_NoRoute` | Publishing without any bound queue returns `ErrNoRoute` |
+| `TestPublish_Concurrent` | Publishers sharing pooled channels each get their own result |
+| `TestSubscribe_Patterns` | `*` and `**` are routed as documented |
+| `TestSubscribe_OverlappingTopics` | Overlapping subscriptions deliver a message once |
+| `TestSubscribe_Prefetch` | The next message waits for the ack of the current one |
+| `TestSubscribe_RedeliversUnacked` | Unacknowledged messages come back on the next subscription |
+| `TestMessageTTL` | Offline messages are kept before the TTL and dropped after |
+| `TestQueueExpiry` | A queue is removed once unused, never while in use |
+| `TestReconnect` | The client survives a broker outage without losing stored messages |
+| `TestClose` | `Close` ends subscriptions, blocks publishing and can be called twice |

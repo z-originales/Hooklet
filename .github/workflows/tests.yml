@@ -28,6 +28,9 @@ jobs:
       - name: Unit tests
         run: just test
 
+      - name: Integration tests
+        run: just test-integration
+
       - name: Smoke e2e tests
         run: just test-smoke
 
